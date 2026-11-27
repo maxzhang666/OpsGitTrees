@@ -92,11 +92,12 @@ it.each([
   let relayed = 0;
   const delegate = (event: MouseEvent) => { if (event.target instanceof HTMLAnchorElement) { relayed++; event.preventDefault(); } else event.preventDefault(); };
   document.addEventListener('click', delegate);
+  const shadowGuard = (event: Event) => event.preventDefault(); root().addEventListener('click', shadowGuard);
   try {
     const file = root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!;
     file.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, button, ctrlKey, metaKey, shiftKey, altKey }));
     expect(relayed).toBe(0);
-  } finally { document.removeEventListener('click', delegate); }
+  } finally { document.removeEventListener('click', delegate); root().removeEventListener('click', shadowGuard); }
 });
 it.each([
   { view: 'root', url: '/example/repo', endpoint: '/example/repo', route: 'codeViewRepoRoute', path: '/', ref: 'main', file: 'https://github.com/example/repo/blob/main/docs/help.md' },
