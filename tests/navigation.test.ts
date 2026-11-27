@@ -54,7 +54,8 @@ it('searchRoundTripRestoresBothViews', async () => {
   viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await new Promise(done => setTimeout(done, 0));
   const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file00.ts"]')!;
   expect(file.href).toBe('https://github.com/example/repo/blob/main/src/auth/file00.ts');
-  file.addEventListener('click', event => event.preventDefault()); file.click();
+  const pageDelegate = (event: MouseEvent) => { if (event.target instanceof HTMLAnchorElement) event.preventDefault(); };
+  document.addEventListener('click', pageDelegate); try { file.click(); } finally { document.removeEventListener('click', pageDelegate); }
   const before = sidebar.getView(), scope = await readAuthScope(); await writeView(context, scope, before); sidebar.destroy();
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView((await readView(context, scope))!); sidebar.setIndex(data());
   expect(query().value).toBe('auth'); expect(sidebar.getView()).toEqual(before); expect(viewport().scrollTop).toBe(48);
