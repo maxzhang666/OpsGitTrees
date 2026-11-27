@@ -80,6 +80,12 @@ export function parentDirectoryUrl(context: PageContext, path: string): string {
   return 'https://github.com/' + encodeURIComponent(context.owner) + '/' + encodeURIComponent(context.repo) + '/tree/' + encodeURIComponent(context.refName) + (parent ? '/' + parent.split('/').map(encodeURIComponent).join('/') : '');
 }
 
+export function relayPageNavigation(href: string): void {
+  const link = document.createElement('a'); link.href = href; link.setAttribute('data-opsgittrees-navigation', ''); link.style.display = 'none';
+  document.body.append(link);
+  try { link.click(); } finally { link.remove(); }
+}
+
 export function observePage(onChange: () => void): () => void {
   let frame = 0;
   const schedule = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; onChange(); }); };

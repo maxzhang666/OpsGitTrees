@@ -69,6 +69,35 @@ it('fileNavigationKeepsQueryAndScroll and reuses the same preload', async () => 
   await vi.waitFor(() => expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('src/auth/file00.ts'));
   expect(query().value).toBe('auth'); expect(viewport().scrollTop).toBe(48); expect(requests.filter(r => r.url.includes('/git/trees/'))).toHaveLength(1);
 });
+it('delegates plain file clicks through a light-DOM anchor', () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); sidebar.setIndex(data());
+  const seen: { href: string; root: Node; prevented: boolean }[] = [];
+  const delegate = (event: MouseEvent) => {
+    if (event.target instanceof HTMLAnchorElement) { seen.push({ href: event.target.href, root: event.target.getRootNode(), prevented: false }); event.preventDefault(); seen[seen.length - 1]!.prevented = event.defaultPrevented; }
+    else event.preventDefault();
+  };
+  document.addEventListener('click', delegate);
+  try {
+    const file = root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!;
+    const before = location.href; file.click();
+    expect(seen).toHaveLength(1); expect(seen[0]).toMatchObject({ href: file.href, root: document, prevented: true }); expect(location.href).toBe(before);
+    expect(document.querySelector('[data-opsgittrees-navigation]')).toBeNull();
+  } finally { document.removeEventListener('click', delegate); }
+});
+
+it.each([
+  { label: 'Ctrl', ctrlKey: true }, { label: 'Meta', metaKey: true }, { label: 'Shift', shiftKey: true }, { label: 'Alt', altKey: true }, { label: 'middle', button: 1 },
+])('$label-clicks keep native link handling', ({ ctrlKey, metaKey, shiftKey, altKey, button }) => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); sidebar.setIndex(data());
+  let relayed = 0;
+  const delegate = (event: MouseEvent) => { if (event.target instanceof HTMLAnchorElement) { relayed++; event.preventDefault(); } else event.preventDefault(); };
+  document.addEventListener('click', delegate);
+  try {
+    const file = root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!;
+    file.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button, ctrlKey, metaKey, shiftKey, altKey }));
+    expect(relayed).toBe(0);
+  } finally { document.removeEventListener('click', delegate); }
+});
 it.each([
   { view: 'root', url: '/example/repo', endpoint: '/example/repo', route: 'codeViewRepoRoute', path: '/', ref: 'main', file: 'https://github.com/example/repo/blob/main/docs/help.md' },
   { view: 'tree', url: '/example/repo/tree/feature/a/src/auth', endpoint: '/example/repo/tree/feature/a/src/auth', route: 'codeViewTreeRoute', path: 'src/auth', ref: 'feature/a', file: 'https://github.com/example/repo/blob/feature%2Fa/docs/help.md' },

@@ -1,5 +1,5 @@
 import type { AuthScope, IndexView, PageContext, PageState, Settings, SidebarHandle, TreeViewState, ViewState } from './types';
-import { fileUrl, observeTheme, parentDirectoryUrl, reservePageSpace } from './page';
+import { fileUrl, observeTheme, parentDirectoryUrl, relayPageNavigation, reservePageSpace } from './page';
 import { filterTree, visiblePaths } from './search';
 import { ancestors } from './tree-index';
 import { createTranslations, getLanguage, msg, observeLanguage, renderText, t, type MessageKey, type Text } from './i18n';
@@ -162,7 +162,12 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       } else {
         (row as HTMLAnchorElement).href = context ? entry.type === 'commit' ? parentDirectoryUrl(context, path) : fileUrl(context, path) : '#';
         if (entry.type === 'commit') row.setAttribute('aria-label', t('{name} (submodule; open parent directory on GitHub)', { name: entry.name }));
-        row.addEventListener('click', () => { capture(); changed(); });
+        const link = row as HTMLAnchorElement;
+        link.addEventListener('click', event => {
+          capture(); changed();
+          if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault(); relayPageNavigation(link.href);
+        });
       }
       fragment.append(row);
     }
