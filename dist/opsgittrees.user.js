@@ -619,6 +619,18 @@
 		const parent = path.slice(0, Math.max(0, path.lastIndexOf("/")));
 		return "https://github.com/" + encodeURIComponent(context.owner) + "/" + encodeURIComponent(context.repo) + "/tree/" + encodeURIComponent(context.refName) + (parent ? "/" + parent.split("/").map(encodeURIComponent).join("/") : "");
 	}
+	function relayPageNavigation(href) {
+		const link = document.createElement("a");
+		link.href = href;
+		link.setAttribute("data-opsgittrees-navigation", "");
+		link.style.display = "none";
+		document.body.append(link);
+		try {
+			link.click();
+		} finally {
+			link.remove();
+		}
+	}
 	function observePage(onChange) {
 		let frame = 0;
 		const schedule = () => {
@@ -2162,9 +2174,13 @@
 				} else {
 					row.href = context ? entry.type === "commit" ? parentDirectoryUrl(context, path) : fileUrl(context, path) : "#";
 					if (entry.type === "commit") row.setAttribute("aria-label", t("{name} (submodule; open parent directory on GitHub)", { name: entry.name }));
-					row.addEventListener("click", () => {
+					const link = row;
+					link.addEventListener("click", (event) => {
 						capture();
 						changed();
+						if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+						event.preventDefault();
+						relayPageNavigation(link.href);
 					});
 				}
 				fragment.append(row);
