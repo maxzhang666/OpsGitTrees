@@ -94,7 +94,7 @@ it.each([
   document.addEventListener('click', delegate);
   try {
     const file = root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!;
-    file.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button, ctrlKey, metaKey, shiftKey, altKey }));
+    file.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, button, ctrlKey, metaKey, shiftKey, altKey }));
     expect(relayed).toBe(0);
   } finally { document.removeEventListener('click', delegate); }
 });
