@@ -18,6 +18,34 @@ interface Active {
   index?: IndexView;
 }
 const safeMessage = (error: unknown): Text => error instanceof ApiError || error instanceof StorageLimitError ? error.detail : msg('The operation failed. Check the network and userscript manager storage permissions.');
+interface NavigationProgress {
+  start(): void;
+  advance(): boolean;
+  finish(): void;
+  destroy(): void;
+}
+function mountNavigationProgress(): NavigationProgress {
+  const style = document.createElement('style');
+  style.textContent = '#opsgittrees-progress { position:fixed; top:0; left:0; right:0; z-index:2147483647; height:3px; overflow:hidden; pointer-events:none; background:transparent; } #opsgittrees-progress::after { content:""; position:absolute; inset:0 auto 0 0; width:var(--ogt-progress-width,12%); background:var(--fgColor-accent,var(--color-accent-fg,#0969da)); box-shadow:0 0 8px var(--fgColor-accent,var(--color-accent-fg,#0969da)); transition:width 180ms ease-out; } #opsgittrees-progress[data-state=done]::after { width:100%; } @media (prefers-reduced-motion:reduce) { #opsgittrees-progress::after { transition:none; } }';
+  const bar = document.createElement('div'); bar.id = 'opsgittrees-progress'; bar.hidden = true; bar.setAttribute('aria-hidden', 'true');
+  (document.head || document.documentElement).append(style); document.body.append(bar);
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    start() { clearTimeout(hideTimer); bar.hidden = false; bar.dataset.state = 'loading'; bar.style.setProperty('--ogt-progress-width', '12%'); },
+    advance() { if (bar.hidden) return false; bar.style.setProperty('--ogt-progress-width', '72%'); return true; },
+    finish() { if (bar.hidden) return; bar.dataset.state = 'done'; bar.style.setProperty('--ogt-progress-width', '100%'); clearTimeout(hideTimer); hideTimer = setTimeout(() => { bar.hidden = true; delete bar.dataset.state; }, 180); },
+    destroy() { clearTimeout(hideTimer); bar.remove(); style.remove(); },
+  };
+}
+
+function isSameRepositoryUrl(url: URL, context: RepoContext): boolean {
+  if (url.origin !== 'https://github.com') return false;
+  const [, owner, repo] = url.pathname.split('/');
+  if (!owner || !repo) return false;
+  try {
+    return decodeURIComponent(owner).toLowerCase() === context.owner.toLowerCase() && decodeURIComponent(repo).toLowerCase() === context.repo.toLowerCase();
+  } catch { return false; }
+}
 
 export async function startApplication(): Promise<{ stop(): void }> {
   let settings = await readSettings();
@@ -31,6 +59,7 @@ export async function startApplication(): Promise<{ stop(): void }> {
   let writingSettings = false;
   let authenticatedClient: { id: string; client: GitHubClient } | null = null;
   const anonymousClient = createGitHubClient(null);
+  const navigationProgress = mountNavigationProgress();
   const memory = new Map<string, IndexView>();
   const memoryKey = (context: RepoContext, scope: AuthScope) => context.repoId + ':' + context.rootTreeSha + ':' + (context.visibility === 'public' ? 'public' : scope.id);
   function notice(message: Text) { if (sidebar) sidebar.setConnectionStatus(message); else void GM.notification({ title: 'OpsGitTrees', text: renderText(message), timeout: 8000 }); }
@@ -69,6 +98,7 @@ export async function startApplication(): Promise<{ stop(): void }> {
     });
     handle.onResumePreload(() => { if (active?.preload) active.preload.resume(); else void navigate(true); });
     handle.onVisiblePaths(paths => active?.preload?.prioritize(paths));
+    handle.onNavigate(href => { if (href !== location.href) navigationProgress.start(); });
     handle.onManageToken(credentials.open);
     return handle;
   }
@@ -85,13 +115,15 @@ export async function startApplication(): Promise<{ stop(): void }> {
     resolving.abort(); resolving = new AbortController(); const signal = resolving.signal;
     verifiedUrl = '';
     let page = readPage(document, url);
-    if (page.kind === 'outside') { detach(); return; }
+    if (page.kind === 'outside') { navigationProgress.finish(); detach(); return; }
     let handle = ensureSidebar();
     const retainedView = active ? handle.getView() : null;
     if (page.kind === 'unresolved') {
       flushView();
-      handle.setContext(page);
-      handle.setIndex({ entries: new Map(), children: new Map(), state: 'loading', pending: 0 });
+      if (!active || !isSameRepositoryUrl(url, active.context)) {
+        handle.setContext(page);
+        handle.setIndex({ entries: new Map(), children: new Map(), state: 'loading', pending: 0 });
+      }
     }
     try {
       if (page.kind === 'unresolved') {
@@ -119,7 +151,7 @@ export async function startApplication(): Promise<{ stop(): void }> {
       const metadata = await client.getRepository(pageOwner, pageRepo, signal);
       if (!live(ticket)) return;
       if (metadata.visibility !== 'public' && !scope.authenticated) throw new ApiError('auth', msg('Configure a fine-grained read-only PAT in Settings → API authentication to read this repository.'));
-      if (page.kind === 'empty') { handle.setContext(page); handle.setIndex({ entries: new Map(), children: new Map(), state: 'empty', pending: 0 }); return; }
+      if (page.kind === 'empty') { handle.setContext(page); handle.setIndex({ entries: new Map(), children: new Map(), state: 'empty', pending: 0 }); navigationProgress.finish(); return; }
       const commit: CommitContext = { ...page.context, ...metadata };
       let rootTreeSha: string | null = null;
       let cacheWarning: Text | undefined;
@@ -220,11 +252,27 @@ export async function startApplication(): Promise<{ stop(): void }> {
   };
   const pageHide = () => { credentials.close(); flushView(); flushSettings(); };
   window.addEventListener('keydown', shortcut); window.addEventListener('pagehide', pageHide);
+  let pageSettleTimer: ReturnType<typeof setTimeout> | undefined;
+  const pageContentChanged = () => {
+    if (!navigationProgress.advance()) return;
+    clearTimeout(pageSettleTimer);
+    pageSettleTimer = setTimeout(() => { pageSettleTimer = undefined; navigationProgress.finish(); }, 300);
+  };
+  const isPageMutation = (record: MutationRecord) => {
+    const target = record.target instanceof Element ? record.target : null;
+    if (target?.closest('head')) return false;
+    return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && node.id !== 'opsgittrees' && !node.closest('#opsgittrees'));
+  };
+  const pageContentObserver = new MutationObserver(records => { if (records.some(isPageMutation)) pageContentChanged(); });
+  pageContentObserver.observe(document.documentElement, { childList: true, subtree: true });
+  const pageContentEvents = ['turbo:render', 'turbo:load', 'pjax:end'];
+  pageContentEvents.forEach(event => document.addEventListener(event, pageContentChanged));
+
   const stopPage = observePage(() => { void navigate(); });
   void purgePrivateData().catch(() => notice(msg('Cache cleanup failed. Check manager storage.')));
   applySettings({ ...await readSettings(), ...pendingSettings });
   await navigate();
-  return { stop() { stopped = true; generation++; resolving.abort(); credentials.close(); detach(); stopPage(); stopAuth(); stopSettings(); stopLanguage(); updateMenus(); flushSettings(); window.removeEventListener('keydown', shortcut); window.removeEventListener('pagehide', pageHide); } };
+  return { stop() { stopped = true; generation++; resolving.abort(); credentials.close(); detach(); clearTimeout(pageSettleTimer); pageContentObserver.disconnect(); pageContentEvents.forEach(event => document.removeEventListener(event, pageContentChanged)); navigationProgress.destroy(); stopPage(); stopAuth(); stopSettings(); stopLanguage(); updateMenus(); flushSettings(); window.removeEventListener('keydown', shortcut); window.removeEventListener('pagehide', pageHide); } };
 }
 
 export const application = window.top === window.self ? startApplication().catch(() => { void GM.notification({ title: 'OpsGitTrees', text: t('Could not start. Check userscript manager permissions and storage.'), timeout: 8000 }); return null; }) : Promise.resolve(null);

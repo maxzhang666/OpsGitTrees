@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { application, startApplication } from '../src/main';
+import { relayPageNavigation } from '../src/page';
 import { clearToken, configureToken, readAuthScope } from '../src/credentials';
 import { mountSidebar } from '../src/sidebar';
 import { defaultSettings, readSettings, readView, writeSettings, writeView } from '../src/storage';
@@ -26,6 +29,11 @@ async function search(value: string) { query().value = value; query().dispatchEv
 function data() { const index = new TreeIndex(); index.add([entry('docs', 'tree'), entry('docs/help.md'), entry('src/auth', 'tree'), ...Array.from({ length: 40 }, (_, i) => entry('src/auth/file' + String(i).padStart(2, '0') + '.ts'))]); return index.view('complete'); }
 function api() { setHttpHandler(async ({ url }) => { const u = new URL(url); if (u.pathname.endsWith('/repo')) return { body: { id: 1, visibility: 'public' } }; if (u.pathname.includes('/git/commits/')) return { body: { sha: u.pathname.split('/').pop(), tree: { sha: sha(2) } } }; return { body: { sha: sha(2), truncated: false, tree: [...data().entries.values()].map(value => ({ ...value, sha: value.sha || sha(3) })) } }; }); }
 
+it('keeps the empty-results flex region hidden during initial loading', () => {
+  sidebar = mountSidebar(defaultSettings);
+  expect(root().querySelector<HTMLElement>('.no-results')?.hidden).toBe(true);
+});
+
 it('initial loading releases the tree when paths arrive, even while background loading continues', () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context });
   const loading = root().querySelector<HTMLElement>('.tree-loading');
@@ -46,6 +54,12 @@ it('a failed load stops the whole-tree loading indicator and a new load can rest
   sidebar.setIndex(data()); expect(loading?.hidden).toBe(true); expect(viewport().getAttribute('aria-busy')).toBe('false');
   expect(root().querySelector<HTMLElement>('.tree-message')?.hidden).toBe(true);
 });
+it('rotates the loading icon continuously while the directory index loads', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8');
+  expect(css).toContain('animation:ogt-spin 1s linear infinite');
+  expect(css).toContain('@keyframes ogt-spin { to { transform:rotate(360deg); } }');
+});
+
 
 it('searchRoundTripRestoresBothViews', async () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
@@ -70,20 +84,67 @@ it('fileNavigationKeepsQueryAndScroll and reuses the same preload', async () => 
   await vi.waitFor(() => expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('src/auth/file00.ts'));
   expect(query().value).toBe('auth'); expect(viewport().scrollTop).toBe(48); expect(requests.filter(r => r.url.includes('/git/trees/'))).toHaveLength(1);
 });
-it('delegates plain file clicks through a light-DOM anchor', () => {
+it('keeps the navigation progress active until the right page content loads', async () => {
+  codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click();
+  const reply = deferred<Response>(); vi.spyOn(globalThis, 'fetch').mockReturnValue(reply.promise);
+  root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!.click();
+  expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('docs/help.md');
+  expect(document.querySelector<HTMLElement>('#opsgittrees-progress')?.hidden).toBe(false);
+  const progress = document.querySelector<HTMLElement>('#opsgittrees-progress')!;
+  const progressStyle = [...document.querySelectorAll('style')].find(style => style.textContent?.includes('#opsgittrees-progress'))?.textContent || '';
+  expect(progress.style.getPropertyValue('--ogt-progress-width')).toBe('12%');
+  expect(progressStyle).toContain('width:var(--ogt-progress-width,12%)');
+  expect(progressStyle).not.toContain('animation:ogt-page-progress');
+  try {
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    expect(location.pathname).toBe('/example/repo/blob/main/docs/help.md');
+    expect(status()).toContain('Complete');
+    expect(root().querySelector<HTMLElement>('.tree-loading')!.hidden).toBe(true);
+    expect(paths()).toContain('docs/help.md');
+  } finally {
+    const response = new Response(JSON.stringify({ payload: {
+      codeViewLayoutRoute: { repo: { name: 'repo', ownerLogin: 'example', isEmpty: false } },
+      codeViewBlobLayoutRoute: { path: 'docs/help.md', refInfo: { name: 'main', refType: 'branch', currentOid: sha(1) } },
+    } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    Object.defineProperty(response, 'url', { value: 'https://github.com/example/repo/_layout/main/docs/help.md' });
+    reply.resolve(response);
+  }
+  expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('docs/help.md');
+  expect(document.querySelector<HTMLElement>('#opsgittrees-progress')?.dataset.state).toBe('loading');
+  const transitionMarker = document.createElement('div'); document.body.append(transitionMarker); transitionMarker.remove();
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  expect(document.querySelector<HTMLElement>('#opsgittrees-progress')?.dataset.state).toBe('loading');
+  const pageContent = document.createElement('main'); document.body.append(pageContent);
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('#opsgittrees-progress')?.hidden).toBe(true));
+  expect(requests.filter(request => request.url.includes('/git/trees/'))).toHaveLength(1);
+});
+it('selects a file immediately when its primary link is clicked', () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); sidebar.setIndex(data());
-  const seen: { href: string; root: Node; prevented: boolean }[] = [];
-  const delegate = (event: MouseEvent) => {
-    if (event.target instanceof HTMLAnchorElement) { seen.push({ href: event.target.href, root: event.target.getRootNode(), prevented: false }); event.preventDefault(); seen[seen.length - 1]!.prevented = event.defaultPrevented; }
-    else event.preventDefault();
-  };
-  document.addEventListener('click', delegate);
   try {
     const file = root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!;
-    const before = location.href; file.click();
-    expect(seen).toHaveLength(1); expect(seen[0]).toMatchObject({ href: file.href, root: document, prevented: true }); expect(location.href).toBe(before);
-    expect(document.querySelector('[data-opsgittrees-navigation]')).toBeNull();
-  } finally { document.removeEventListener('click', delegate); }
+    file.click();
+    expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('docs/help.md');
+  } finally { history.replaceState(null, '', 'https://github.com/example/repo'); }
+});
+it('relays navigation through GitHub history routing', () => {
+  const before = location.href;
+  let popstates = 0;
+  const onPopstate = () => { popstates++; };
+  window.addEventListener('popstate', onPopstate);
+  try {
+    relayPageNavigation('https://github.com/example/repo/blob/main/docs/help.md');
+    expect(location.href).toBe('https://github.com/example/repo/blob/main/docs/help.md');
+    expect(popstates).toBe(1);
+  } finally { window.removeEventListener('popstate', onPopstate); history.replaceState(null, '', before); }
+});
+it('delegates plain file clicks through a light-DOM anchor', () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); sidebar.setIndex(data());
+  try {
+    const file = root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!;
+    file.click();
+    expect(location.href).toBe(file.href);
+  } finally { history.replaceState(null, '', 'https://github.com/example/repo'); }
 });
 
 it.each([

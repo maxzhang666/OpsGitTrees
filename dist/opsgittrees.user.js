@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name               OpsGitTrees
 // @namespace          OpsGitTrees
-// @version            0.1.2
+// @version            0.1.3
 // @author             maxzhang666
 // @description        Lightweight GitHub repository tree and path navigation
 // @description:zh-CN  轻量的 GitHub 仓库文件树与路径导航
@@ -620,15 +620,11 @@
 		return "https://github.com/" + encodeURIComponent(context.owner) + "/" + encodeURIComponent(context.repo) + "/tree/" + encodeURIComponent(context.refName) + (parent ? "/" + parent.split("/").map(encodeURIComponent).join("/") : "");
 	}
 	function relayPageNavigation(href) {
-		const link = document.createElement("a");
-		link.href = href;
-		link.setAttribute("data-opsgittrees-navigation", "");
-		link.style.display = "none";
-		document.body.append(link);
 		try {
-			link.click();
-		} finally {
-			link.remove();
+			history.pushState({}, "", href);
+			window.dispatchEvent(new PopStateEvent("popstate"));
+		} catch {
+			window.location.assign(href);
 		}
 	}
 	function observePage(onChange) {
@@ -1960,6 +1956,7 @@
 		loading.append(svgIcon("loading"), text("span", "", "Loading repository index…"));
 		viewport.append(canvas, loading);
 		const noResults = element("div", "no-results");
+		noResults.hidden = true;
 		const treeArea = element("div", "tree-area");
 		const treeMessage = element("section", "tree-message");
 		treeMessage.hidden = true;
@@ -2029,6 +2026,7 @@
 		const settingsListeners = new Set();
 		const resumeListeners = new Set();
 		const manageListeners = new Set();
+		const navigateListeners = new Set();
 		const visibleListeners = new Set();
 		let view = {
 			browsing: emptySnapshot(),
@@ -2177,10 +2175,13 @@
 					const link = row;
 					link.addEventListener("click", (event) => {
 						capture();
-						changed();
 						if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 						event.preventDefault();
-						relayPageNavigation(link.href);
+						const href = link.href;
+						setCurrentPath(path);
+						changed();
+						for (const listener of navigateListeners) listener(href);
+						relayPageNavigation(href);
 					});
 				}
 				fragment.append(row);
@@ -2271,6 +2272,13 @@
 			renderWindow(true);
 			positionEstablished = true;
 			changed();
+		}
+		function setCurrentPath(path) {
+			currentPath = path;
+			if (!view.search) {
+				view.browsing.expanded = [...new Set([...view.browsing.expanded, ...ancestors(path)])];
+				rebuild();
+			} else renderWindow(true);
 		}
 		function locateCurrent() {
 			positionCurrent(true);
@@ -2470,13 +2478,7 @@
 			},
 			setCollapsed,
 			setIndex,
-			setCurrentPath(path) {
-				currentPath = path;
-				if (!view.search) {
-					view.browsing.expanded = [...new Set([...view.browsing.expanded, ...ancestors(path)])];
-					rebuild();
-				} else renderWindow(true);
-			},
+			setCurrentPath,
 			focusSearch,
 			locateCurrent,
 			getView() {
@@ -2494,6 +2496,7 @@
 			onViewChange: (listener) => subscribe(viewListeners, listener),
 			onSettingsChange: (listener) => subscribe(settingsListeners, listener),
 			onResumePreload: (listener) => subscribe(resumeListeners, listener),
+			onNavigate: (listener) => subscribe(navigateListeners, listener),
 			onManageToken: (listener) => subscribe(manageListeners, listener),
 			onVisiblePaths: (listener) => subscribe(visibleListeners, listener),
 			setAuth(scope) {
@@ -2518,11 +2521,61 @@
 				settingsListeners.clear();
 				resumeListeners.clear();
 				manageListeners.clear();
+				navigateListeners.clear();
 				visibleListeners.clear();
 			}
 		};
 	}
 	var safeMessage = (error) => error instanceof ApiError || error instanceof StorageLimitError ? error.detail : msg("The operation failed. Check the network and userscript manager storage permissions.");
+	function mountNavigationProgress() {
+		const style = document.createElement("style");
+		style.textContent = "#opsgittrees-progress { position:fixed; top:0; left:0; right:0; z-index:2147483647; height:3px; overflow:hidden; pointer-events:none; background:transparent; } #opsgittrees-progress::after { content:\"\"; position:absolute; inset:0 auto 0 0; width:var(--ogt-progress-width,12%); background:var(--fgColor-accent,var(--color-accent-fg,#0969da)); box-shadow:0 0 8px var(--fgColor-accent,var(--color-accent-fg,#0969da)); transition:width 180ms ease-out; } #opsgittrees-progress[data-state=done]::after { width:100%; } @media (prefers-reduced-motion:reduce) { #opsgittrees-progress::after { transition:none; } }";
+		const bar = document.createElement("div");
+		bar.id = "opsgittrees-progress";
+		bar.hidden = true;
+		bar.setAttribute("aria-hidden", "true");
+		(document.head || document.documentElement).append(style);
+		document.body.append(bar);
+		let hideTimer;
+		return {
+			start() {
+				clearTimeout(hideTimer);
+				bar.hidden = false;
+				bar.dataset.state = "loading";
+				bar.style.setProperty("--ogt-progress-width", "12%");
+			},
+			advance() {
+				if (bar.hidden) return false;
+				bar.style.setProperty("--ogt-progress-width", "72%");
+				return true;
+			},
+			finish() {
+				if (bar.hidden) return;
+				bar.dataset.state = "done";
+				bar.style.setProperty("--ogt-progress-width", "100%");
+				clearTimeout(hideTimer);
+				hideTimer = setTimeout(() => {
+					bar.hidden = true;
+					delete bar.dataset.state;
+				}, 180);
+			},
+			destroy() {
+				clearTimeout(hideTimer);
+				bar.remove();
+				style.remove();
+			}
+		};
+	}
+	function isSameRepositoryUrl(url, context) {
+		if (url.origin !== "https://github.com") return false;
+		const [, owner, repo] = url.pathname.split("/");
+		if (!owner || !repo) return false;
+		try {
+			return decodeURIComponent(owner).toLowerCase() === context.owner.toLowerCase() && decodeURIComponent(repo).toLowerCase() === context.repo.toLowerCase();
+		} catch {
+			return false;
+		}
+	}
 	async function startApplication() {
 		let settings = await readSettings();
 		setLanguage(settings.language);
@@ -2535,6 +2588,7 @@
 		let writingSettings = false;
 		let authenticatedClient = null;
 		const anonymousClient = createGitHubClient(null);
+		const navigationProgress = mountNavigationProgress();
 		const memory = new Map();
 		const memoryKey = (context, scope) => context.repoId + ":" + context.rootTreeSha + ":" + (context.visibility === "public" ? "public" : scope.id);
 		function notice(message) {
@@ -2608,6 +2662,9 @@
 				else navigate(true);
 			});
 			handle.onVisiblePaths((paths) => active?.preload?.prioritize(paths));
+			handle.onNavigate((href) => {
+				if (href !== location.href) navigationProgress.start();
+			});
 			handle.onManageToken(credentials.open);
 			return handle;
 		}
@@ -2637,6 +2694,7 @@
 			verifiedUrl = "";
 			let page = readPage(document, url);
 			if (page.kind === "outside") {
+				navigationProgress.finish();
 				detach();
 				return;
 			}
@@ -2644,13 +2702,15 @@
 			const retainedView = active ? handle.getView() : null;
 			if (page.kind === "unresolved") {
 				flushView();
-				handle.setContext(page);
-				handle.setIndex({
-					entries: new Map(),
-					children: new Map(),
-					state: "loading",
-					pending: 0
-				});
+				if (!active || !isSameRepositoryUrl(url, active.context)) {
+					handle.setContext(page);
+					handle.setIndex({
+						entries: new Map(),
+						children: new Map(),
+						state: "loading",
+						pending: 0
+					});
+				}
 			}
 			try {
 				if (page.kind === "unresolved") {
@@ -2692,6 +2752,7 @@
 						state: "empty",
 						pending: 0
 					});
+					navigationProgress.finish();
 					return;
 				}
 				const commit = {
@@ -2870,6 +2931,32 @@
 		};
 		window.addEventListener("keydown", shortcut);
 		window.addEventListener("pagehide", pageHide);
+		let pageSettleTimer;
+		const pageContentChanged = () => {
+			if (!navigationProgress.advance()) return;
+			clearTimeout(pageSettleTimer);
+			pageSettleTimer = setTimeout(() => {
+				pageSettleTimer = void 0;
+				navigationProgress.finish();
+			}, 300);
+		};
+		const isPageMutation = (record) => {
+			if ((record.target instanceof Element ? record.target : null)?.closest("head")) return false;
+			return [...record.addedNodes, ...record.removedNodes].some((node) => node instanceof Element && node.id !== "opsgittrees" && !node.closest("#opsgittrees"));
+		};
+		const pageContentObserver = new MutationObserver((records) => {
+			if (records.some(isPageMutation)) pageContentChanged();
+		});
+		pageContentObserver.observe(document.documentElement, {
+			childList: true,
+			subtree: true
+		});
+		const pageContentEvents = [
+			"turbo:render",
+			"turbo:load",
+			"pjax:end"
+		];
+		pageContentEvents.forEach((event) => document.addEventListener(event, pageContentChanged));
 		const stopPage = observePage(() => {
 			navigate();
 		});
@@ -2885,6 +2972,10 @@
 			resolving.abort();
 			credentials.close();
 			detach();
+			clearTimeout(pageSettleTimer);
+			pageContentObserver.disconnect();
+			pageContentEvents.forEach((event) => document.removeEventListener(event, pageContentChanged));
+			navigationProgress.destroy();
 			stopPage();
 			stopAuth();
 			stopSettings();

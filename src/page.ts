@@ -81,9 +81,12 @@ export function parentDirectoryUrl(context: PageContext, path: string): string {
 }
 
 export function relayPageNavigation(href: string): void {
-  const link = document.createElement('a'); link.href = href; link.setAttribute('data-opsgittrees-navigation', ''); link.style.display = 'none';
-  document.body.append(link);
-  try { link.click(); } finally { link.remove(); }
+  try {
+    history.pushState({}, '', href);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  } catch {
+    window.location.assign(href);
+  }
 }
 
 export function observePage(onChange: () => void): () => void {

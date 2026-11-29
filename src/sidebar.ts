@@ -56,7 +56,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   const canvas = element('div', 'canvas');
   const loading = element('div', 'tree-loading'); loading.setAttribute('aria-hidden', 'true'); loading.append(svgIcon('loading'), text('span', '', 'Loading repository index…'));
   viewport.append(canvas, loading);
-  const noResults = element('div', 'no-results');
+  const noResults = element('div', 'no-results'); noResults.hidden = true;
   const treeArea = element('div', 'tree-area');
   const treeMessage = element('section', 'tree-message'); treeMessage.hidden = true; treeMessage.setAttribute('role', 'region'); translations.bind(treeMessage, msg('Directory loading status'), 'aria-label');
   const messageTitle = element('strong', 'tree-message-title'), messageReason = element('p', 'tree-message-reason');
@@ -92,6 +92,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   const settingsListeners = new Set<(value: Settings) => void>();
   const resumeListeners = new Set<(value: void) => void>();
   const manageListeners = new Set<(value: void) => void>();
+  const navigateListeners = new Set<(href: string) => void>();
   const visibleListeners = new Set<(value: readonly string[]) => void>();
   let view: ViewState = { browsing: emptySnapshot(), search: null };
   let searchOpen = false;
@@ -164,9 +165,13 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
         if (entry.type === 'commit') row.setAttribute('aria-label', t('{name} (submodule; open parent directory on GitHub)', { name: entry.name }));
         const link = row as HTMLAnchorElement;
         link.addEventListener('click', event => {
-          capture(); changed();
+          capture();
           if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-          event.preventDefault(); relayPageNavigation(link.href);
+          event.preventDefault();
+          const href = link.href;
+          setCurrentPath(path); changed();
+          for (const listener of navigateListeners) listener(href);
+          relayPageNavigation(href);
         });
       }
       fragment.append(row);
@@ -214,6 +219,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     }
     renderWindow(true); positionEstablished = true; changed();
   }
+  function setCurrentPath(path: string) { currentPath = path; if (!view.search) { view.browsing.expanded = [...new Set([...view.browsing.expanded, ...ancestors(path)])]; rebuild(); } else renderWindow(true); }
   function locateCurrent() { positionCurrent(true); }
   function setIndex(next: IndexView) {
     index = next;
@@ -294,7 +300,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       if (layoutChanged) updateLayout();
     },
     setCollapsed, setIndex,
-    setCurrentPath(path) { currentPath = path; if (!view.search) { view.browsing.expanded = [...new Set([...view.browsing.expanded, ...ancestors(path)])]; rebuild(); } else renderWindow(true); },
+    setCurrentPath,
     focusSearch,
     locateCurrent,
     getView() { capture(); return structuredClone(view); },
@@ -302,10 +308,11 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     onViewChange: listener => subscribe(viewListeners, listener),
     onSettingsChange: listener => subscribe(settingsListeners, listener),
     onResumePreload: listener => subscribe(resumeListeners, listener),
+    onNavigate: listener => subscribe(navigateListeners, listener),
     onManageToken: listener => subscribe(manageListeners, listener),
     onVisiblePaths: listener => subscribe(visibleListeners, listener),
     setAuth(scope: AuthScope) { auth = scope; renderAuth(); renderStatus(); },
     setConnectionStatus(message) { connectionMessage = message; connectionStatus.textContent = renderText(message); },
-    destroy() { clearTimeout(searchTimer); clearTimeout(resumeTimer); cancelAnimationFrame(scrollFrame); resizeObserver.disconnect(); stopTheme(); stopLanguage(); space.destroy(); host.remove(); viewListeners.clear(); settingsListeners.clear(); resumeListeners.clear(); manageListeners.clear(); visibleListeners.clear(); },
+    destroy() { clearTimeout(searchTimer); clearTimeout(resumeTimer); cancelAnimationFrame(scrollFrame); resizeObserver.disconnect(); stopTheme(); stopLanguage(); space.destroy(); host.remove(); viewListeners.clear(); settingsListeners.clear(); resumeListeners.clear(); manageListeners.clear(); navigateListeners.clear(); visibleListeners.clear(); },
   };
 }

@@ -53,6 +53,7 @@ export interface SidebarHandle {
   onViewChange(listener: (state: ViewState) => void): () => void;
   onSettingsChange(listener: (settings: Settings) => void): () => void;
   onResumePreload(listener: () => void): () => void;
+  onNavigate(listener: (href: string) => void): () => void;
   onManageToken(listener: () => void): () => void;
   onVisiblePaths(listener: (paths: readonly string[]) => void): () => void;
   setAuth(scope: AuthScope): void;
