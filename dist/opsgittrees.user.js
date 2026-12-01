@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name               OpsGitTrees
 // @namespace          OpsGitTrees
-// @version            0.1.3
+// @version            0.1.4
 // @author             maxzhang666
 // @description        Lightweight GitHub repository tree and path navigation
 // @description:zh-CN  轻量的 GitHub 仓库文件树与路径导航
@@ -575,7 +575,12 @@
 			};
 			const expected = view === "root" ? "/" + owner + "/" + repo : "/" + owner + "/" + repo + "/" + view + "/" + ref.name + (path ? "/" + path : "");
 			if (normalPath(url.pathname) !== expected.replace(/\/$/, "")) return unresolved;
-			return {
+			const publicRepoId = Number.isSafeInteger(repository.id) && repository.id > 0 && repository.public === true && repository.private === false ? repository.id : void 0;
+			return publicRepoId ? {
+				kind: "code",
+				context,
+				publicRepoId
+			} : {
 				kind: "code",
 				context
 			};
@@ -2590,6 +2595,7 @@
 		const anonymousClient = createGitHubClient(null);
 		const navigationProgress = mountNavigationProgress();
 		const memory = new Map();
+		const distrusted = new Set();
 		const memoryKey = (context, scope) => context.repoId + ":" + context.rootTreeSha + ":" + (context.visibility === "public" ? "public" : scope.id);
 		function notice(message) {
 			if (sidebar) sidebar.setConnectionStatus(message);
@@ -2680,6 +2686,12 @@
 		function live(ticket) {
 			return !stopped && ticket === generation;
 		}
+		function distrust(repository, repoId, ticket) {
+			if (stopped || distrusted.has(repository)) return;
+			distrusted.add(repository);
+			for (const key of memory.keys()) if (key.startsWith(repoId + ":")) memory.delete(key);
+			if (live(ticket) || active && (active.context.owner + "/" + active.context.repo).toLowerCase() === repository) navigate(true);
+		}
 		async function navigate(force = false) {
 			const url = new URL(location.href);
 			if (!force && url.href === lastUrl) {
@@ -2741,7 +2753,20 @@
 				const pageOwner = page.kind === "code" ? page.context.owner : page.owner;
 				const pageRepo = page.kind === "code" ? page.context.repo : page.repo;
 				const client = scope.authenticated ? await authClient(scope) : anonymousClient;
-				const metadata = await client.getRepository(pageOwner, pageRepo, signal);
+				const repository = (pageOwner + "/" + pageRepo).toLowerCase();
+				const hinted = page.kind === "code" && page.publicRepoId && !distrusted.has(repository) ? page.publicRepoId : 0;
+				const verification = client.getRepository(pageOwner, pageRepo, signal);
+				if (hinted) verification.then((actual) => {
+					if (actual.repoId !== hinted || actual.visibility !== "public") distrust(repository, hinted, ticket);
+				}, (error) => {
+					if (error instanceof ApiError && error.kind !== "network" && error.kind !== "rate") distrust(repository, hinted, ticket);
+				});
+				const metadata = hinted ? {
+					owner: pageOwner,
+					repo: pageRepo,
+					repoId: hinted,
+					visibility: "public"
+				} : await verification;
 				if (!live(ticket)) return;
 				if (metadata.visibility !== "public" && !scope.authenticated) throw new ApiError("auth", msg("Configure a fine-grained read-only PAT in Settings → API authentication to read this repository."));
 				if (page.kind === "empty") {
@@ -2779,15 +2804,9 @@
 					const checked = await readAuthScope();
 					if (!live(ticket) || signal.aborted || checked.id !== scope.id || !checked.authenticated) return;
 				}
-				if (metadata.visibility === "public" && !rootTreeSha) {
-					try {
-						await writeCommitTree(context, scope);
-					} catch (error) {
-						if (!live(ticket) || signal.aborted || isAbortError(error)) return;
-						cacheWarning = error instanceof StorageLimitError ? error.detail : msg("Persistent cache unavailable; index remains usable in memory.");
-					}
-					if (!live(ticket) || signal.aborted) return;
-				}
+				if (metadata.visibility === "public" && !rootTreeSha) writeCommitTree(context, scope).catch((error) => {
+					if (!isAbortError(error)) cacheWarning = error instanceof StorageLimitError ? error.detail : msg("Persistent cache unavailable; index remains usable in memory.");
+				});
 				const controller = new AbortController();
 				const current = {
 					context,
@@ -2826,10 +2845,16 @@
 					return;
 				}
 				handle.setCurrentPath(context.path);
+				let frame = 0;
+				const render = () => {
+					frame = 0;
+					if (!controller.signal.aborted && active === current && current.index && verifiedUrl === location.href) handle.setIndex(current.index);
+				};
+				controller.signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
 				current.preload = startPreload(context, scope, client, (view) => {
 					if (controller.signal.aborted || active !== current || stopped) return;
 					current.index = display(view);
-					if (verifiedUrl === location.href) handle.setIndex(current.index);
+					if (!frame) frame = requestAnimationFrame(render);
 					if (view.state === "complete") {
 						memory.delete(key);
 						memory.set(key, view);
@@ -2960,12 +2985,12 @@
 		const stopPage = observePage(() => {
 			navigate();
 		});
-		purgePrivateData().catch(() => notice(msg("Cache cleanup failed. Check manager storage.")));
 		applySettings({
 			...await readSettings(),
 			...pendingSettings
 		});
 		await navigate();
+		purgePrivateData().catch(() => notice(msg("Cache cleanup failed. Check manager storage.")));
 		return { stop() {
 			stopped = true;
 			generation++;
