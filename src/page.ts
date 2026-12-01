@@ -4,7 +4,7 @@ import { ApiError } from './github';
 
 interface CodeViewPayload {
   [route: string]: {
-    repo?: { ownerLogin: string; name: string; isEmpty?: boolean };
+    repo?: { ownerLogin: string; name: string; isEmpty?: boolean; id?: unknown; public?: unknown; private?: unknown };
     path?: string;
     refInfo?: { name: string; currentOid: string; refType?: string };
   } | undefined;
@@ -44,7 +44,8 @@ export function readPage(doc: Document, url: URL, payload?: CodeViewPayload): Pa
     const context: PageContext = { owner, repo, refName: ref.name, commitSha: ref.currentOid, refKind, path, view };
     const expected = view === 'root' ? '/' + owner + '/' + repo : '/' + owner + '/' + repo + '/' + view + '/' + ref.name + (path ? '/' + path : '');
     if (normalPath(url.pathname) !== expected.replace(/\/$/, '')) return unresolved;
-    return { kind: 'code', context };
+    const publicRepoId = Number.isSafeInteger(repository.id) && (repository.id as number) > 0 && repository.public === true && repository.private === false ? repository.id as number : undefined;
+    return publicRepoId ? { kind: 'code', context, publicRepoId } : { kind: 'code', context };
   } catch { return unresolved; }
 }
 

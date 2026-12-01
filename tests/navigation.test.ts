@@ -241,6 +241,32 @@ it('same-version persistent cache avoids commit and tree requests but still veri
   expect(requests.map(r => new URL(r.url).pathname)).toEqual(['/repos/example/repo']);
   await search('help.md'); expect(paths()).toContain('docs/help.md');
 });
+async function warmPublicHint() {
+  codePage('', 'main', sha(1), 1); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  app.stop(); requests.length = 0;
+}
+it('a public page hint shows the cached tree before repository verification completes', async () => {
+  await warmPublicHint(); const metadata = deferred<{ body: unknown }>();
+  setHttpHandler(async ({ url }) => { if (new URL(url).pathname === '/repos/example/repo') return metadata.promise; throw new Error('unexpected ' + url); });
+  app = await startApplication();
+  await vi.waitFor(() => { expect(status()).toContain('Complete'); expect(paths()).toContain('docs'); });
+  expect(requests.map(r => new URL(r.url).pathname)).toEqual(['/repos/example/repo']);
+  metadata.resolve({ body: { id: 1, visibility: 'public' } }); await new Promise(done => setTimeout(done, 0));
+  expect(paths()).toContain('docs'); expect(requests).toHaveLength(1);
+});
+it('a contradicted public page hint drops the cached tree and reloads strictly', async () => {
+  await warmPublicHint(); const metadata = deferred<{ body: unknown }>(); let calls = 0;
+  setHttpHandler(async ({ url }) => { if (new URL(url).pathname !== '/repos/example/repo') throw new Error('unexpected ' + url); return ++calls === 1 ? metadata.promise : { body: { id: 1, visibility: 'private' } }; });
+  app = await startApplication(); await vi.waitFor(() => expect(paths()).toContain('docs'));
+  metadata.resolve({ body: { id: 1, visibility: 'private' } });
+  await vi.waitFor(() => expect(paths()).toEqual([])); expect(calls).toBe(2);
+});
+it('a public page hint keeps the cached tree when verification fails on the network', async () => {
+  await warmPublicHint();
+  setHttpHandler(async () => { throw new Error('offline'); });
+  app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  await new Promise(done => setTimeout(done, 0)); expect(paths()).toContain('docs');
+});
 it('privateCacheStillChecksContents on a warm hit and refuses cached paths after denial', async () => {
   let denied = false;
   setHttpHandler(async ({ url }) => {

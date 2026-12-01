@@ -71,7 +71,7 @@ GitHub 页面 → page → main → github / credentials
 1. 脚本匹配 `https://github.com/*`，仅顶层运行，使从非代码页站内导航到代码页也能启用；非代码页不挂侧栏、不发目录请求。
 2. page 读取 GitHub 已解析的 ref、路径和实际 commit SHA；不能把 `/tree/feature/a/...` 的第一段当作完整分支，也不靠遍历所有分支猜测。
 3. 优先读取 code-view 嵌入 JSON；不可用时通过同源 JSON 路由补齐上下文：文件页读取 `/_layout/<ref>/<path>`，首页和目录页读取原路由，缺少仓库信息时补读 `/_layout`。选择器、请求与解析集中在 page，沿用仓库、ref、路径和 commit SHA 校验；保留 HTML 响应解析，不执行页面的序列化脚本。无法确认时报告适配失败并停止展示旧树，不猜测当前版本。
-4. 先由 `getRepository(owner, repo, signal)` 读取仓库元数据，确认 `repoId`、可见性和 Metadata 访问。公开仓库先以仓库、提交及授权范围查 v2 提交映射，未命中时才调用 `resolveTree`；非公开仓库每次都在线调用 `resolveTree` 核验 Contents 读取权限并取得根 tree，之后才允许读取持久化目录块。
+4. 先由 `getRepository(owner, repo, signal)` 读取仓库元数据，确认 `repoId`、可见性和 Metadata 访问。页面内嵌数据明确标出公开仓库及其 `repoId` 时，该请求转为后台核验，不阻塞缓存恢复；核验不符或被拒绝时丢弃视图并按严格流程重载，见[公开仓库刷新先显示缓存](superpowers/specs/2026-11-29-fast-cached-refresh-design.md)。公开仓库先以仓库、提交及授权范围查 v2 提交映射，未命中时才调用 `resolveTree`；非公开仓库每次都在线调用 `resolveTree` 核验 Contents 读取权限并取得根 tree，之后才允许读取持久化目录块。
 5. 数据上下文键为 `repoId + rootTreeSha + 请求授权代号`；同版本切文件复用当前预加载任务，仅更新路径、高亮和阅读状态。
 6. 分支／版本或授权改变时取消旧任务；每个异步结果应用前核对数据上下文。另设导航代号，防止较早的上下文解析覆盖较新的导航。
 7. 监听 GitHub 导航事件、`popstate` 和合并到动画帧的页面变动；不轮询、不改写页面 History API，不对每次 DOM 变动全页扫描。
@@ -105,7 +105,7 @@ GitHub 页面 → page → main → github / credentials
 ### 缓存与隐私
 
 - 提交映射与按 tree SHA／递归模式存储的已校验目录响应块（含截断／split 状态）写入 `ogt:cache:v2:` 独立键空间。公开仓库缓存键使用 public scope；非公开仓库按当前授权代号隔离。旧 `ogt:data:v1:` 仅保留 view 阅读状态和结构校验／升级清理，不再读写旧的完整目录快照。
-- 每次恢复仍在线读取仓库元数据。公开仓库命中提交映射可省去提交解析，但不省元数据核验；非公开仓库必须先解析当前提交并核验 Contents，Metadata 成功不能代替。
+- 每次恢复仍在线读取仓库元数据；页面已标出公开仓库时该核验在后台进行。公开仓库命中提交映射可省去提交解析，但不省元数据核验；非公开仓库必须先解析当前提交并核验 Contents，Metadata 成功不能代替。
 - 通过仓库、实际 commit／tree SHA、可见性及当前授权代号验证缓存归属；仓库变私有或授权变化时不以旧 public／scope 数据兜底。
 - 缓存启动与预加载优先从完整递归块恢复，再识别 split／非递归枚举与缺失子树；数据按路径前缀挂载到运行时索引。只有现有完整性证明成立才标记完整。缓存命中、split 标记和队列耗尽均不单独证明完整。
 - 最多两个有界工作槽；每槽包含本地读取、HTTP 和目录响应落盘等待。缓存恢复不消耗目录 HTTP 批额度；缺失请求仍遵守每批 40 次、并发 2、保留 5 次额度及真实 Retry-After/reset 屏障。响应路径先合入并发布索引，再等待该槽写入；不建立后台发布队列。

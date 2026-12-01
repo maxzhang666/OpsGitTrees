@@ -10,7 +10,7 @@ export interface PageContext {
   refKind: 'branch' | 'tag' | 'commit';
   view: 'root' | 'tree' | 'blob';
 }
-export type PageState = { kind: 'code'; context: PageContext } | { kind: 'empty'; owner: string; repo: string } | { kind: 'outside' } | { kind: 'unresolved'; message: Text };
+export type PageState = { kind: 'code'; context: PageContext; publicRepoId?: number } | { kind: 'empty'; owner: string; repo: string } | { kind: 'outside' } | { kind: 'unresolved'; message: Text };
 export interface RepositoryMetadata { owner: string; repo: string; repoId: number; visibility: 'public' | 'private' | 'internal' }
 export interface RepoContext extends PageContext, RepositoryMetadata { rootTreeSha: string }
 export type CommitContext = Omit<RepoContext, 'rootTreeSha'>;
