@@ -2,13 +2,13 @@
 
 ## 目标
 
-文件树中的普通左键点击应交给 GitHub 当前页面的 Turbo/PJAX 导航处理，避免因为文件链接位于 Shadow DOM 而触发整页刷新；侧栏搜索、展开状态和滚动位置继续由 OpsGitTrees 保存。
+文件树中的普通左键点击应交给 GitHub 当前页面的同文档 History 路由处理，避免因为文件链接位于 Shadow DOM 而触发整页刷新；侧栏搜索、展开状态和滚动位置继续由 OpsGitTrees 保存。
 
 ## 方案
 
-侧栏文件行继续使用真实链接，保证 URL、复制链接和浏览器语义不变。普通无修饰左键点击时，侧栏先保存阅读状态并阻止 Shadow DOM 锚点的默认导航，再在页面主 DOM 临时创建同 URL 锚点并触发点击，让 GitHub 的全局 SPA 事件委托识别它。GitHub 完成页面更新后，现有 `turbo:load`、`pjax:end`、MutationObserver 链路负责重新解析当前文件。
+侧栏文件行继续使用真实链接，保证 URL、复制链接和浏览器语义不变。普通无修饰左键点击时，侧栏先保存阅读状态并阻止 Shadow DOM 锚点的默认导航，再通过 `history.pushState` 写入同 URL 并派发 `popstate`，让 GitHub 当前页面的路由监听器处理目标页面。GitHub 完成页面更新后，现有 `popstate`、`turbo:load`、`pjax:end` 和 MutationObserver 链路负责重新解析当前文件。
 
-Ctrl/Cmd、Shift、Alt、中键及其他非普通左键不转发，保留浏览器打开新标签页或其他原生行为。若当前 GitHub 页面没有 SPA 接管者，临时锚点保留原生导航兜底，不让页面停留在半更新状态。
+Ctrl/Cmd、Shift、Alt、中键及其他非普通左键不转发，保留浏览器打开新标签页或其他原生行为。若 History API 不可用，回退到浏览器正常 URL 导航，不让页面停留在半更新状态。
 
 ## 非目标
 
@@ -16,4 +16,4 @@ Ctrl/Cmd、Shift、Alt、中键及其他非普通左键不转发，保留浏览�
 
 ## 验证
 
-新增回归测试模拟页面主 DOM 的导航委托：Shadow DOM 文件点击必须触发主 DOM 锚点事件、阻止原始默认导航，并在委托阻止时保持当前 URL；修改键点击不应触发转发。通过现有完整测试、类型检查和用户脚本构建验证。
+新增回归测试模拟 History API 路由：普通文件点击必须创建同文档历史记录并派发 `popstate`，修改键点击不应触发同页转发。通过现有完整测试、类型检查、用户脚本构建和真实 ScriptCat／GitHub 页面点击验证。

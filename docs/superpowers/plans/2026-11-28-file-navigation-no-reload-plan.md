@@ -4,7 +4,7 @@
 
 **Goal:** Prevent ordinary file-tree clicks from causing a full GitHub page reload while preserving GitHub SPA navigation and browser modifier-click behavior.
 
-**Architecture:** Keep file rows as real anchors. Add a small page-navigation bridge in `src/page.ts` that temporarily creates a light-DOM anchor and clicks it. `src/sidebar.ts` intercepts only unmodified primary clicks, saves the current view, and delegates through the bridge; GitHub remains responsible for rendering the destination page.
+**Architecture:** Keep file rows as real anchors. The page-navigation bridge in `src/page.ts` uses GitHub's current same-document history route (`history.pushState` followed by `popstate`); `src/sidebar.ts` intercepts only unmodified primary clicks, saves the current view, and delegates through the bridge. GitHub remains responsible for rendering the destination page.
 
 **Tech Stack:** TypeScript, DOM events, Vitest/jsdom, Vite userscript build.
 
@@ -20,9 +20,9 @@
 
 ## Review Focus
 
-- A GitHub SPA delegate must receive a light-DOM anchor target rather than the Shadow DOM host.
+- The bridge must use the page's same-document history route rather than relying on an untrusted synthetic click from Shadow DOM.
 - Ctrl/Cmd/Shift/Alt and middle-clicks must not be converted into same-tab navigation.
-- The bridge anchor must be removed even when the synthetic click handler throws.
+- The route update must leave GitHub's normal lifecycle and current-file highlighting path intact.
 - Submodule parent-directory links must use the same behavior as file links.
 - GitHub SPA lifecycle events must continue to drive current-file highlighting after the delegated navigation.
 
@@ -31,30 +31,30 @@
 ### Task 1: Add the navigation bridge and sidebar click policy
 
 **Files:**
-- Modify: `src/page.ts` — add the light-DOM navigation bridge.
+- Modify: `src/page.ts` — add the history-navigation bridge.
 - Modify: `src/sidebar.ts:162-166` — intercept only ordinary primary clicks and delegate file/submodule links.
-- Test: `tests/navigation.test.ts` — add a regression test for light-DOM delegation and a modifier-click guard.
+- Test: `tests/navigation.test.ts` — add a regression test for history routing and a modifier-click guard.
 
 **Interfaces:**
 - Produces: `relayPageNavigation(href: string): void` exported from `src/page.ts` and used by `src/sidebar.ts`.
 
 - [ ] **Step 1: Write the failing tests**
 
-Add tests that install a document click listener acting as GitHub's SPA delegate. Assert that a plain file click reaches the listener with an anchor whose root is the document, the delegate can prevent default, the original shadow anchor does not navigate, and the temporary anchor is gone. Dispatch a modified click and assert that no bridge anchor reaches the delegate.
+Add tests that assert the bridge creates a same-document history entry and dispatches `popstate`. Dispatch a modified click and assert that no same-tab bridge navigation occurs.
 
 - [ ] **Step 2: Run the navigation tests to verify failure**
 
 Run: `pnpm vitest run tests/navigation.test.ts`
-Expected: FAIL because the current file click does not create a light-DOM anchor and the modified-click guard does not exist.
+Expected: FAIL because the current file click does not route through GitHub's history listener and the modified-click guard does not exist.
 
 - [ ] **Step 3: Implement the minimal bridge and click policy**
 
-Export `relayPageNavigation(href)` from `src/page.ts`. It creates a temporary light-DOM anchor with the supplied href, appends it to `document.body`, invokes its click, and removes it in `finally`. In `src/sidebar.ts`, call `capture()` and `changed()` for every file-row click, but only call `preventDefault()` and the bridge for button `0` with no Ctrl, Meta, Shift, or Alt modifier. Apply the policy to both blob links and submodule parent-directory links.
+Export `relayPageNavigation(href)` from `src/page.ts`. It pushes the supplied same-origin URL and dispatches `popstate`; if the history operation cannot be used, it falls back to normal location navigation. In `src/sidebar.ts`, call `capture()` and `changed()` for every file-row click, but only call `preventDefault()` and the bridge for button `0` with no Ctrl, Meta, Shift, or Alt modifier. Apply the policy to both blob links and submodule parent-directory links.
 
 - [ ] **Step 4: Run the navigation tests to verify the fix**
 
 Run: `pnpm vitest run tests/navigation.test.ts`
-Expected: PASS for all navigation tests, including the new regression cases.
+Expected: PASS for all navigation tests, including the new history-routing and modifier-click cases.
 
 - [ ] **Step 5: Commit**
 

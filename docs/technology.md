@@ -75,9 +75,9 @@
 
 - 任务 1–4 的窄检查：任务 1 为 `storage.test.ts`、`github.test.ts`、`navigation.test.ts` 共 92 项；任务 2 为 storage／credentials 33 项；任务 3 preload 25 项；任务 4 navigation／storage／preload／github 135 项并通过 `pnpm typecheck`。这些是分阶段证据，不累加为互不重复的全套总数。
 - 一次性受控 GM 适配器检查：写入 UTF-8 JSON 大于 4 MiB 且小于 16 MiB 的合法目录响应；在新 preload 实例恢复 9004 条路径，确认刷新恢复不发 Tree HTTP 请求。该结果不证明真实 ScriptCat 的写入确认、物理存储、跨标签管理器竞态或耗时。
-- 历史记录：早先一次安装请求后元数据仍为 0.1.1，故当时记为未确认；该中间状态已由下述用户批准的后续更新取代。
+- 历史记录：早先一次安装请求后元数据仍为旧版本，故当时记为未确认；该中间状态已由下述用户批准的后续更新取代。
 - 空树修正：只对规范 SHA `4b825dc642cb6eb9a060e54bf8d69288fbee4904` 跳过根 Tree 请求，测试确认零条目、根 children 为空、pending 为 0；不同 SHA 返回 404 时仍失败。`pnpm test` 8 个文件／167 项通过，`pnpm typecheck` 无诊断；`pnpm build` 成功，`dist/opsgittrees.user.js` 为 128.30 kB（gzip 34.74 kB）。
-- 用户批准后，`sctl install` 更新原 UUID `05d455de-eb49-4bc6-935c-f4d519f8aa89`；`sctl get` 确认版本 0.1.2、enabled，更新时间 `2026-11-27T01:43:17.234Z`。环境：Chrome 156、ScriptCat 1.5.2、sctl 0.4.1。
+- 用户批准后，`sctl install` 更新原 UUID `05d455de-eb49-4bc6-935c-f4d519f8aa89`；`sctl get` 确认已更新且 enabled，更新时间 `2026-11-27T01:43:17.234Z`。环境：Chrome 156、ScriptCat 1.5.2、sctl 0.4.1。
 - 实际通过 GitHub 分支选择器从 main 切到 `feat/initial-userscript`，侧栏显示 `0 个路径 · 完整` 和无文件状态；切回 main 显示 `58 个路径 · 完整`。打开并刷新 `package.json` 后仍选中当前位置。未验证管理器侧 API 计数、真实 GM 存储开销、跨版本标签、私有仓库授权及其他浏览器／管理器组合。
 
 ### 构建与安装
@@ -140,6 +140,10 @@
 - 实际过滤 `README.md` 并点击根 README：GitHub 展示文件，脚本保留查询与当前项高亮，截图可见两套文件树共存。整页刷新仍保留查询和当前文件；清空查询恢复浏览状态。另建立 159 px 的非零浏览滚动，经过搜索、整页刷新和清空后恢复同一位置与展开目录。
 - 实际 main → dev → main：dev 独立从顶部浏览，返回 main 恢复 159 px 和两个已展开目录；代码页 → Issues 移除脚本及占位，浏览器历史返回后恢复 280 px 占位与原滚动。
 - 实际 Cmd 点击和中键均打开正确 README 新标签，原页面 URL 不变；收起后立即整页刷新仍保留 24 px 入口及 Token 选项。宽窗口中脚本收起前后，GitHub 原生树仍可见，五个根目录的展开状态不变。720 px 窗口中脚本仍保持 280 px 展开占位；不将 GitHub 自身响应式隐藏原生树解释为脚本强制展开。
+- 最终导航修订已通过用户批准的生产包更新验收：构建产物 132.56 kB；在同一真实 GitHub 页面从仓库根目录点击 OpsGitTrees 的 README，URL 变为 `/blob/master/README`，前后 `performance.timeOrigin` 保持 `1795803234004.3`，侧栏仍在且当前项为 `README`。这证明本次 Chrome 156／ScriptCat 1.5.2 实例中是同文档站内导航，不扩大为其他浏览器或管理器兼容声明。此前中间版本的安装请求虽更新了元数据但实际点击仍整页刷新，已作为失败结果保留并上报。
+- 本轮重新验收同一 `chrome-b9a2` 实例：`sctl install --scriptcat chrome-b9a2 dist/opsgittrees.user.js -o json` 返回退出码 2（`operation voided or timed out`），但同 UUID 的 `updatedAt` 从 `2026-11-27T18:12:52.499Z` 更新到 `2026-11-28T02:33:23.879Z`，`enabled` 仍为 true。随后新开 GitHub 页面加载了 OpsGitTrees，`octocat/Hello-World` 索引为 1 个路径且完整。普通点击侧栏 `README` 后 URL 变为 `/blob/master/README`，前后 `performance.timeOrigin` 均为 `1795833413027.5`；GitHub 渲染 README 的 Code/Blame/Raw 文件页，侧栏仍在且 README 行 `aria-selected=true`。此运行时行为确认新导航实现已在该实例生效；保留 CLI 回执失败这一独立结果，不称安装命令成功。回执与元数据变化不一致已上报。
+- 首次加载时 loading 上下跳动的根因是 `.no-results` 初次挂载未隐藏，作为空白 flex 项挤压 `.viewport`；在首轮重建后才隐藏。新增回归先在修复前失败，修复后 `tests/navigation.test.ts` 48 项通过，`pnpm typecheck` 与 `pnpm build` 通过（产物 133.05 kB，gzip 36.26 kB）。用户批准的 `sctl install` 返回 `enabled: true`，原 UUID 的更新时间推进至 `2026-11-28T10:28:42.708Z`。
+- 新生产包在 `sindresorhus/is` 实际首次加载中采样 45 次：loading 与 viewport 始终为 top 60 px、height 861 px；`.no-results` 隐藏且侧栏 host 连续连接。已查看加载截图。加载完成后索引为 23 条，点击 `package.json` 后 `performance.timeOrigin` 不变，文件高亮正确、树仍完整且 loading 隐藏；仅验证当前 Ego/Chrome 156／ScriptCat 1.5.2 实例。
 - 真实菜单条目可见；未完成工具控制下从浏览器工具栏原生弹窗执行重开，单独以逻辑回归覆盖，不将扩展 popup 页面中当前标签受限的状态伪装成菜单已执行。
 - 用户已明确选择本轮先交付上述已验证结果，将真实 Token 身份／权限、获准私有仓库、原定六种浏览器／管理器组合和原生工具栏菜单执行移至待外部验收清单；这些项目不勾选通过，也不继续自动催办。后续须先明确获准资源与安装授权，不自行创建 Token 或安装其他扩展。
 

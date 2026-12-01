@@ -10,7 +10,7 @@
 
 **Spec:** [技术设计](architecture.md)、[交互设计](interaction.md)、[仓库授权](authentication.md)、[产品需求](requirements.md)。
 
-状态：首版阶段 1–5 的历史实现按修订保留；目录块缓存任务 1–4 的窄检查、全量测试与类型检查通过，当前生产构建 128.30 kB（gzip 34.74 kB）。版本 0.1.2 已更新到真实 ScriptCat（Chrome 156／ScriptCat 1.5.2），并实测空树分支 0 路径完整、main 58 路径完整。缓存持久化命中、真实 GM 存储成本、跨版本标签、获准私有仓库和跨浏览器／管理器矩阵仍未完成；见[验证记录](technology.md#本次实现与验证记录)和[缓存实现计划](cache-implementation-plan.md)。
+状态：首版阶段 1–5 的历史实现按修订保留；目录块缓存任务 1–4 的窄检查、全量测试与类型检查通过。当前构建已通过用户批准的安装更新到真实 ScriptCat（Chrome 156／ScriptCat 1.5.2），并实测 GitHub 根目录到 README 的同文档导航。缓存持久化命中、真实 GM 存储成本、跨版本标签、获准私有仓库和跨浏览器／管理器矩阵仍未完成；见[验证记录](technology.md#本次实现与验证记录)和[缓存实现计划](cache-implementation-plan.md)。
 
 ## 全局约束
 
@@ -112,7 +112,7 @@ credentials 提供 `readAuthScope(): Promise<AuthScope>`、`getGitHubClient(scop
 - [x] 普通／搜索独立快照、300 ms 合并写入及离开补写；隐藏／脱离 DOM 不覆盖滚动，部分索引不误删路径。
 - [x] 收起／宽度、定位、快捷键设置与菜单重开已实现；深层自动定位不覆盖收起偏好，关闭快捷键后重新初始化仍禁用。
 - [x] 设置面板仅显示授权状态与“管理 Token”入口；Token 输入、清除、身份和仓库检查及简短权限提示均在管理弹窗中。
-- [ ] 完成后运行 `pnpm exec vitest run tests/navigation.test.ts tests/storage.test.ts` 与 `pnpm typecheck`；应全部通过。实际完成搜索→手动展开并滚动→点文件→整页刷新→清空、切分支→返回、代码页→Issues→代码页、手动收起→刷新、关闭快捷键→刷新→按键无响应但菜单可重开、窄窗口与原生树同时展开；每步观察页面实际结果。
+- [ ] 完成后运行 `pnpm exec vitest run tests/navigation.test.ts tests/storage.test.ts` 与 `pnpm typecheck`；应全部通过。实际完成搜索→手动展开并滚动→点文件→无刷新导航→清空、切分支→返回、代码页→Issues→代码页、手动收起→刷新、关闭快捷键→刷新→按键无响应但菜单可重开、窄窗口与原生树同时展开；每步观察页面实际结果。
 
 ## 阶段 6：交付验证
 
