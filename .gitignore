@@ -1,3 +1,4 @@
 node_modules/
 .superpowers/
 .vitest/
+.DS_Store
