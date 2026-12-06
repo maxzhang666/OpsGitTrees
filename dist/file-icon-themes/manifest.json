@@ -4,14 +4,14 @@
   "libraries": {
     "material": {
       "file": "material.js",
-      "bytes": 1224637,
-      "integrity": "sha384-SxTz1JzfBTfl89PNbkBOvIuSDa0a0PY4X69bo07faT3NGJN1lw6DyOuub5EvqStr",
+      "bytes": 1219749,
+      "integrity": "sha384-T2BoELukj9Nri8SxI5vM23j5p7sqrGMwRrYHqn9thmG7plgrEQIoWK9kNjvLGU8I",
       "dataSha256": "b1dbcb7ce09554134271057cb643a7f0c670b921acfcb056202f2850755f1532"
     },
     "atom": {
       "file": "atom.js",
-      "bytes": 3444637,
-      "integrity": "sha384-VP5gLxRZOzswmGOb9PkC961A1ioelbdnoyk+XHgwU/MbbGbYIQo3+A6YJXMb5iZD",
+      "bytes": 3439757,
+      "integrity": "sha384-WWMNEXEeKqF9gRRY3D9oziz5j8MUIPSZYw34u4R8//ZfA+LyEOCI6PDivnz2EOI5",
       "dataSha256": "82909ea686333639bcd570f66ec2cedb3a7a2eef9d184bc12bb18d13da8dded0"
     }
   }

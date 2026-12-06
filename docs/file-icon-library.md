@@ -11,9 +11,8 @@
 | [material.js](../dist/file-icon-themes/material.js) | 只注册 Material 主题的数据型经典 JS 入口 |
 | [atom.js](../dist/file-icon-themes/atom.js) | 只注册 Atom 主题的数据型经典 JS 入口 |
 | [manifest.json](../dist/file-icon-themes/manifest.json) | JS 文件长度、SHA-384 完整性值、对应原始数据摘要及来源提交 |
-| [LICENSES.txt](../dist/file-icon-themes/LICENSES.txt) | 完整资源许可证；每份 JS 文件头也附有完整声明 |
 
-生成前必须通过现有资源清单的 UTF-8 长度和 SHA-256 校验。产物没有生成时间戳，相同源数据和清单重复构建得到相同字节。
+生成前必须通过现有资源清单的 UTF-8 长度和 SHA-256 校验。产物没有生成时间戳，相同源数据和清单重复构建得到相同字节。构建不附加许可证注释，也不复制许可证文件；源码许可证原件保留。
 
 ## 引用接口
 
@@ -43,7 +42,7 @@ const svg = material.icons[iconId];
 
 ## 发布与校验
 
-将生成的 JS、库清单和许可证一起发布。脚本猫社区库和当前 GitHub 仓库的 jsDelivr 分发均使用这份产物，不另外维护内容。GitHub 分发要固定到**实际包含 JS 产物的完整提交**，不能直接拿 `sourceRevision` 拼接库 URL，也不使用浮动的 `main` 或 `latest`。
+将生成的 JS 和库清单一起发布。脚本猫社区库和当前 GitHub 仓库的 jsDelivr 分发均使用这份产物，不另外维护内容。GitHub 分发要固定到**实际包含 JS 产物的完整提交**，不能直接拿 `sourceRevision` 拼接库 URL，也不使用浮动的 `main` 或 `latest`。
 
 引用时使用库清单中对应 JS 的 `integrity`，不要拿 `dataSha256` 代替。远程引用地址必须来自真实发布结果，并先验证文件可下载且摘要匹配；本地构建不会自动上传社区、生成社区库 ID、提交或推送 Git。
 

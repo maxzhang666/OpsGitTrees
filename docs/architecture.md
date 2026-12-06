@@ -53,7 +53,7 @@ GitHub 页面 → page → main → github / credentials
 
 主题缓存使用独立键 `ogt:icons:v1:material`／`ogt:icons:v1:atom`，每个槽只保留一份 `{ sha256, text }`。缓存与下载内容都需匹配主包清单；失效缓存不作为当前版本使用。缓存读取失败仍可下载，缓存写入失败仍可在当前页面使用已校验主题；未选中的主题不下载，下载失败不自动重试。
 
-同仓库的脚本库入口由 `scripts/build-file-icon-libraries.mjs` 在 `pnpm build` 时从同一份 JSON 生成，输出到 `dist/file-icon-themes/`。每套主题单独提供经典 JS 入口、完整资源许可证和产物完整性清单；只向消费脚本注册数据，不包含下载、GM 存储或 DOM 行为。主脚本不引用这些 JS，仍采用可选 JSON 加载；接口与发布规则见 [文件图标脚本库](file-icon-library.md)。
+同仓库的脚本库入口由 `scripts/build-file-icon-libraries.mjs` 在 `pnpm build` 时从同一份 JSON 生成，输出到 `dist/file-icon-themes/`。每套主题单独提供经典 JS 入口和产物完整性清单；不附加许可证注释或复制许可证文件，只向消费脚本注册数据，不包含下载、GM 存储或 DOM 行为。主脚本不引用这些 JS，仍采用可选 JSON 加载；接口与发布规则见 [文件图标脚本库](file-icon-library.md)。
 
 ### 共享数据
 

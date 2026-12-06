@@ -50,13 +50,10 @@ it('is usable before a consumer inside a strict userscript wrapper without leaki
   expect(scope.OpsGitTreesIconThemes).toBeUndefined();
 });
 
-it('ships complete license notices and integrity values for the actual library artifacts', () => {
-  const licenses = readFileSync(resolve('src/file-icon-themes/LICENSES.txt'), 'utf8');
+it('publishes integrity values for the actual library artifacts', () => {
   const published = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8'));
   expect(published.sourceRevision).toBe(manifest.revision);
-  expect(readFileSync(join(output, 'LICENSES.txt'), 'utf8')).toBe(licenses);
   for (const name of names) {
-    expect(scripts[name]).toContain(licenses.trimEnd());
     const entry = published.libraries[name];
     expect(entry.file).toBe(name + '.js');
     expect(entry.bytes).toBe(Buffer.byteLength(scripts[name]));
@@ -66,7 +63,7 @@ it('ships complete license notices and integrity values for the actual library a
 });
 
 it('regenerates identical artifacts without deleting unrelated files in the output directory', () => {
-  const files = ['material.js', 'atom.js', 'manifest.json', 'LICENSES.txt'];
+  const files = ['material.js', 'atom.js', 'manifest.json'];
   const before = files.map(name => readFileSync(join(output, name), 'utf8'));
   writeFileSync(join(output, 'unrelated.txt'), 'keep');
   execFileSync(process.execPath, [scriptPath, output]);
