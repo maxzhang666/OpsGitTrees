@@ -47,6 +47,23 @@ const svg = material.icons[iconId];
 
 引用时使用库清单中对应 JS 的 `integrity`，不要拿 `dataSha256` 代替。远程引用地址必须来自真实发布结果，并先验证文件可下载且摘要匹配；本地构建不会自动上传社区、生成社区库 ID、提交或推送 Git。
 
+### 已发布的 GitHub／jsDelivr 版本
+
+库产物已发布到提交 `c703e7a889ec7ca1821a2d98d1abe99707b59f0c`，两份 CDN 文件均已验证长度与 SHA-384。此为本仓库的 GitHub 分发，不代表已经上传脚本猫社区。
+
+消费脚本在元数据块中按需要选择一条或两条引用：
+
+```js
+// @require https://cdn.jsdelivr.net/gh/maxzhang666/OpsGitTrees@c703e7a889ec7ca1821a2d98d1abe99707b59f0c/dist/file-icon-themes/material.js#sha384-SxTz1JzfBTfl89PNbkBOvIuSDa0a0PY4X69bo07faT3NGJN1lw6DyOuub5EvqStr
+// @require https://cdn.jsdelivr.net/gh/maxzhang666/OpsGitTrees@c703e7a889ec7ca1821a2d98d1abe99707b59f0c/dist/file-icon-themes/atom.js#sha384-VP5gLxRZOzswmGOb9PkC961A1ioelbdnoyk+XHgwU/MbbGbYIQo3+A6YJXMb5iZD
+```
+
+### 已验证的管理器组合
+
+已在 Chrome 158／ScriptCat 1.5.2 中，通过临时本地消费脚本真实引用上述两个带 SHA-384 的 `@require` 地址，未向页面注入库副本或 GM 模拟实现。两套数据均可用，Material 注册 1,188 个、Atom 注册 2,032 个运行时 SVG，来源提交与数据摘要字段匹配。
+
+已检查 `package.json`、TypeScript、Vercel、`src` 目录及通用文件样例的明暗显示，图标为 14px。临时消费脚本验收后已删除，原 OpsGitTrees 脚本未更新；该结果只证明这组经典 JS 库引用可用，不代表其他管理器兼容性或主脚本的 JSON 请求链已完成实机验收。
+
 ## 与主脚本的边界
 
 OpsGitTrees 自身仍按选择下载并校验 JSON，不增加 `@require`。因此主脚本仍可在主题资源不可用时立即使用内置默认图标，不依赖这两个 JS 入口才能启动。外部消费方若选择静态 `@require`，不能据此假设它也具有同样的下载失败回退行为。
