@@ -1,0 +1,13 @@
+{
+  "revision": "ad94b47e2fd6c16c2d5efe4d1ec89c327102f139",
+  "themes": {
+    "material": {
+      "bytes": 1143605,
+      "sha256": "b1dbcb7ce09554134271057cb643a7f0c670b921acfcb056202f2850755f1532"
+    },
+    "atom": {
+      "bytes": 3310745,
+      "sha256": "82909ea686333639bcd570f66ec2cedb3a7a2eef9d184bc12bb18d13da8dded0"
+    }
+  }
+}

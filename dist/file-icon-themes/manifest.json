@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "sourceRevision": "ad94b47e2fd6c16c2d5efe4d1ec89c327102f139",
+  "libraries": {
+    "material": {
+      "file": "material.js",
+      "bytes": 1224637,
+      "integrity": "sha384-SxTz1JzfBTfl89PNbkBOvIuSDa0a0PY4X69bo07faT3NGJN1lw6DyOuub5EvqStr",
+      "dataSha256": "b1dbcb7ce09554134271057cb643a7f0c670b921acfcb056202f2850755f1532"
+    },
+    "atom": {
+      "file": "atom.js",
+      "bytes": 3444637,
+      "integrity": "sha384-VP5gLxRZOzswmGOb9PkC961A1ioelbdnoyk+XHgwU/MbbGbYIQo3+A6YJXMb5iZD",
+      "dataSha256": "82909ea686333639bcd570f66ec2cedb3a7a2eef9d184bc12bb18d13da8dded0"
+    }
+  }
+}
