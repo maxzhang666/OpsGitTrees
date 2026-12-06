@@ -4,6 +4,7 @@ import { filterTree, visiblePaths } from './search';
 import { ancestors } from './tree-index';
 import { createTranslations, getLanguage, msg, observeLanguage, renderText, t, type MessageKey, type Text } from './i18n';
 import { svgIcon, type IconName } from './icons';
+import { fileIcon, loadFileIconTheme } from './file-icons';
 import css from './style.css?inline';
 
 const rowHeight = 24;
@@ -72,6 +73,14 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     const option = element('option', '', label); option.value = value!; if (value === 'auto') translations.bind(option, msg('Follow browser')); language.append(option);
   }
   language.value = settings.language; languageLabel.append(language); settingsPanel.append(languageLabel);
+  const iconThemeLabel = element('label', 'language-option'); iconThemeLabel.append(text('span', '', 'File icon theme'));
+  const iconTheme = element('select'); translations.bind(iconTheme, msg('File icon theme'), 'aria-label');
+  for (const [value, label] of [['default', 'Default icons'], ['material', 'Material Icon Theme'], ['atom', 'Atom Material Icons']] as const) {
+    const option = text('option', '', label); option.value = value; iconTheme.append(option);
+  }
+  iconTheme.value = settings.iconTheme; iconThemeLabel.append(iconTheme); settingsPanel.append(iconThemeLabel);
+  const iconThemeStatus = element('p', 'icon-theme-status connection-status'); iconThemeStatus.setAttribute('role', 'status'); settingsPanel.append(iconThemeStatus);
+  let iconThemeMessage: Text = '', iconGeneration = 0, destroyed = false;
   const shortcutsLabel = element('label', 'option'), shortcuts = element('input'); shortcuts.type = 'checkbox'; shortcuts.checked = settings.shortcutsEnabled;
   translations.bind(shortcuts, msg('Keyboard shortcuts'), 'aria-label'); translations.bind(shortcuts, msg('Enable Alt+Shift+O / Alt+Shift+F'), 'title'); shortcuts.setAttribute('role', 'switch');
   const shortcutHelp = text('span', 'shortcut-help', 'Alt+Shift+O: expand or collapse the sidebar. Alt+Shift+F: find a file or path.'); shortcutHelp.id = 'ogt-shortcut-help'; shortcuts.setAttribute('aria-describedby', shortcutHelp.id);
@@ -155,7 +164,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       row.setAttribute('role', 'treeitem'); row.setAttribute('aria-level', String(depth)); row.setAttribute('aria-selected', String(path === currentPath)); row.title = path;
       const guides = element('span', 'indent-guides'); guides.setAttribute('aria-hidden', 'true'); guides.style.width = (depth - 1) * 12 + 'px'; row.append(guides);
       const expander = element('span', 'expander'); if (entry.type === 'tree') expander.append(svgIcon(expanded.has(path) ? 'down' : 'right'));
-      const icon = svgIcon(entry.type === 'tree' ? 'folder' : entry.type === 'commit' || entry.mode === '120000' ? 'link' : 'file', 'file-icon' + (entry.type === 'tree' ? ' folder-icon' : ''));
+      const icon = fileIcon(entry, settings.iconTheme, expanded.has(path));
       const name = element('span', 'file-name', entry.name); row.append(expander, icon, name);
       if (entry.type === 'tree') {
         row.setAttribute('aria-expanded', String(expanded.has(path)));
@@ -179,6 +188,26 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     canvas.replaceChildren(fragment);
     if (focused) { const target = [...canvas.querySelectorAll<HTMLElement>('[data-path]')].find(el => el.dataset.path === focused); target?.focus({ preventScroll: true }); }
     const visible = paths.slice(start, end); for (const listener of visibleListeners) listener(visible);
+  }
+  function repaintIcons() {
+    if (settings.collapsed) return;
+    for (const row of canvas.children) {
+      const path = (row as HTMLElement).dataset.path!;
+      row.querySelector('.file-icon')?.replaceWith(fileIcon(index.entries.get(path)!, settings.iconTheme, expanded.has(path)));
+    }
+  }
+  function updateIcons() {
+    const theme = settings.iconTheme, generation = ++iconGeneration;
+    repaintIcons();
+    iconThemeMessage = theme === 'default' ? '' : msg('Loading icon theme… Default icons remain available.');
+    iconThemeStatus.textContent = renderText(iconThemeMessage);
+    if (theme === 'default') return;
+    void loadFileIconTheme(theme).then(ready => {
+      if (destroyed || generation !== iconGeneration) return;
+      iconThemeMessage = ready ? '' : msg('Icon theme unavailable. Using default icons. Switch themes or reload to try again.');
+      iconThemeStatus.textContent = renderText(iconThemeMessage);
+      if (ready) repaintIcons();
+    });
   }
   function restorePosition() { const state = snapshot(); const anchor = state.anchorPath ? paths.indexOf(state.anchorPath) : -1; viewport.scrollTop = anchor >= 0 ? anchor * rowHeight + state.anchorOffset : state.scrollTop; }
   function rebuild(recompute = false) {
@@ -256,6 +285,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   openSettings.addEventListener('click', () => showSettings(settingsPanel.hidden !== false));
   shortcuts.addEventListener('change', () => { settings.shortcutsEnabled = shortcuts.checked; settingsChanged(); });
   language.addEventListener('change', () => { settings.language = language.value as Settings['language']; settingsChanged(); });
+  iconTheme.addEventListener('change', () => { settings.iconTheme = iconTheme.value as Settings['iconTheme']; updateIcons(); settingsChanged(); });
   resume.addEventListener('click', () => { for (const listener of resumeListeners) listener(); });
   const openToken = () => { for (const listener of manageListeners) listener(); };
   manageToken.addEventListener('click', openToken); messageToken.addEventListener('click', openToken);
@@ -267,9 +297,9 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   resize.addEventListener('pointermove', event => { if (dragging) setWidth(event.clientX); });
   resize.addEventListener('pointerup', () => { dragging = false; }); resize.addEventListener('lostpointercapture', () => { dragging = false; });
   resize.addEventListener('keydown', event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { setWidth(settings.width + (event.key === 'ArrowLeft' ? -20 : 20)); event.preventDefault(); } });
-  const stopLanguage = observeLanguage(() => { translations.refresh(); host.lang = getLanguage(); if (!repository.hasAttribute('href')) { repository.textContent = t('Repository'); repositoryBar.title = t('Repository'); } renderSettingsToggle(); renderStatus(); renderAuth(); connectionStatus.textContent = renderText(connectionMessage); rebuild(); });
+  const stopLanguage = observeLanguage(() => { translations.refresh(); host.lang = getLanguage(); if (!repository.hasAttribute('href')) { repository.textContent = t('Repository'); repositoryBar.title = t('Repository'); } renderSettingsToggle(); renderStatus(); renderAuth(); connectionStatus.textContent = renderText(connectionMessage); iconThemeStatus.textContent = renderText(iconThemeMessage); rebuild(); });
   renderSettingsToggle(); renderAuth(); renderStatus();
-  updateLayout();
+  updateLayout(); updateIcons();
   return {
     reconnect() {
       if (host.isConnected) return;
@@ -295,9 +325,11 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     },
     setSettings(next: Settings) {
       const layoutChanged = settings.collapsed !== next.collapsed || settings.width !== next.width;
+      const iconThemeChanged = settings.iconTheme !== next.iconTheme;
       if (next.collapsed && !settings.collapsed) capture();
-      settings = { ...next }; shortcuts.checked = settings.shortcutsEnabled; language.value = settings.language;
+      settings = { ...next }; shortcuts.checked = settings.shortcutsEnabled; language.value = settings.language; iconTheme.value = settings.iconTheme;
       if (layoutChanged) updateLayout();
+      if (iconThemeChanged) updateIcons();
     },
     setCollapsed, setIndex,
     setCurrentPath,
@@ -313,6 +345,6 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     onVisiblePaths: listener => subscribe(visibleListeners, listener),
     setAuth(scope: AuthScope) { auth = scope; renderAuth(); renderStatus(); },
     setConnectionStatus(message) { connectionMessage = message; connectionStatus.textContent = renderText(message); },
-    destroy() { clearTimeout(searchTimer); clearTimeout(resumeTimer); cancelAnimationFrame(scrollFrame); resizeObserver.disconnect(); stopTheme(); stopLanguage(); space.destroy(); host.remove(); viewListeners.clear(); settingsListeners.clear(); resumeListeners.clear(); manageListeners.clear(); navigateListeners.clear(); visibleListeners.clear(); },
+    destroy() { destroyed = true; clearTimeout(searchTimer); clearTimeout(resumeTimer); cancelAnimationFrame(scrollFrame); resizeObserver.disconnect(); stopTheme(); stopLanguage(); space.destroy(); host.remove(); viewListeners.clear(); settingsListeners.clear(); resumeListeners.clear(); manageListeners.clear(); navigateListeners.clear(); visibleListeners.clear(); },
   };
 }

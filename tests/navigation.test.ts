@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { webcrypto } from 'node:crypto';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { application, startApplication } from '../src/main';
 import { relayPageNavigation } from '../src/page';
@@ -12,8 +13,12 @@ import type { SidebarHandle } from '../src/types';
 import { codePage, context, entry, sha } from './fixtures';
 import { setLanguage } from '../src/i18n';
 import { deferred, GM, GM_setValue, menus, requests, setHttpHandler, values } from './gm';
+import { loadFileIconTheme } from '../src/file-icons';
 beforeAll(async () => {
   (await application)?.stop();
+  vi.stubGlobal('crypto', webcrypto);
+  setHttpHandler(async request => ({ body: readFileSync(new URL('../src/file-icon-themes/' + (request.url.endsWith('/atom.json') ? 'atom' : 'material') + '.json', import.meta.url), 'utf8') }));
+  await Promise.all([loadFileIconTheme('material'), loadFileIconTheme('atom')]);
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event('close')); };
 });
@@ -25,6 +30,8 @@ const query = () => root().querySelector<HTMLInputElement>('input[type="search"]
 const viewport = () => root().querySelector<HTMLElement>('.viewport')!;
 const status = () => root().querySelector('.status')!.textContent || '';
 const paths = () => [...root().querySelectorAll<HTMLElement>('[data-path]')].map(el => el.dataset.path);
+const iconTheme = () => root().querySelectorAll<HTMLSelectElement>('.settings select')[1]!;
+const iconMarkup = (path: string) => root().querySelector<SVGElement>('[data-path="' + path + '"] .file-icon')!.innerHTML;
 async function search(value: string) { query().value = value; query().dispatchEvent(new Event('input', { bubbles: true })); await new Promise(done => setTimeout(done, 100)); }
 function data() { const index = new TreeIndex(); index.add([entry('docs', 'tree'), entry('docs/help.md'), entry('src/auth', 'tree'), ...Array.from({ length: 40 }, (_, i) => entry('src/auth/file' + String(i).padStart(2, '0') + '.ts'))]); return index.view('complete'); }
 function api() { setHttpHandler(async ({ url }) => { const u = new URL(url); if (u.pathname.endsWith('/repo')) return { body: { id: 1, visibility: 'public' } }; if (u.pathname.includes('/git/commits/')) return { body: { sha: u.pathname.split('/').pop(), tree: { sha: sha(2) } } }; return { body: { sha: sha(2), truncated: false, tree: [...data().entries.values()].map(value => ({ ...value, sha: value.sha || sha(3) })) } }; }); }
@@ -482,12 +489,15 @@ it('browser Chinese, saved English and remote language changes preserve the curr
   codePage(); api(); app = await startApplication();
   await vi.waitFor(() => expect(status()).toContain('完整'));
   expect(query().placeholder).toBe('查找文件或路径…');
+  expect(iconTheme().getAttribute('aria-label')).toBe('文件图标主题');
+  expect([...iconTheme().options].map(option => option.textContent)).toEqual(['默认图标', 'Material Icon Theme', 'Atom Material Icons']);
   await search('auth');
   const before = [...paths()], requestCount = requests.length;
   const language = root().querySelector<HTMLSelectElement>('select')!;
   language.value = 'en'; language.dispatchEvent(new Event('change'));
   await vi.waitFor(async () => expect((await readSettings()).language).toBe('en'));
   expect(query().placeholder).toBe('Find a file or path…');
+  expect(iconTheme().getAttribute('aria-label')).toBe('File icon theme'); expect(iconTheme().options[0]!.textContent).toBe('Default icons');
   expect(query().value).toBe('auth'); expect(paths()).toEqual(before);
   await writeSettings({ language: 'zh-CN' });
   await vi.waitFor(() => expect(query().placeholder).toBe('查找文件或路径…'));
@@ -497,6 +507,93 @@ it('browser Chinese, saved English and remote language changes preserve the curr
   app.stop(); app = await startApplication();
   await vi.waitFor(() => expect(status()).toContain('完整'));
   expect(query().value).toBe('auth'); expect(root().querySelector<HTMLSelectElement>('select')!.value).toBe('zh-CN');
+});
+
+it.each(['material', 'atom'] as const)('switches %s filename icons in place without disturbing the current filtered view', async theme => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
+  sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 24, anchorPath: 'docs/help.md', anchorOffset: 0 }, search: null });
+  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click();
+  viewport().scrollTop = 240; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(paths()).toContain('src/auth/file30.ts'));
+  sidebar.setCurrentPath('src/auth/file10.ts');
+  const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file10.ts"]')!; file.focus();
+  const before = sidebar.getView(), beforePaths = paths(), beforeIcon = iconMarkup('src/auth/file10.ts'), requestCount = requests.length;
+  let visibleChanges = 0, viewChanges = 0; const settingsChanges: string[] = [];
+  sidebar.onVisiblePaths(() => { visibleChanges++; }); sidebar.onViewChange(() => { viewChanges++; }); sidebar.onSettingsChange(next => settingsChanges.push(next.iconTheme));
+  iconTheme().value = theme; iconTheme().dispatchEvent(new Event('change'));
+  expect(iconMarkup('src/auth/file10.ts')).not.toBe(beforeIcon);
+  expect(root().querySelector('[data-path="src/auth/file10.ts"]')).toBe(file); expect(root().activeElement).toBe(file);
+  expect(file.getAttribute('aria-selected')).toBe('true'); expect(file.href).toBe('https://github.com/example/repo/blob/main/src/auth/file10.ts');
+  expect(sidebar.getView()).toEqual(before); expect(paths()).toEqual(beforePaths); expect(query().value).toBe('auth'); expect(viewport().scrollTop).toBe(240);
+  iconTheme().value = 'default'; iconTheme().dispatchEvent(new Event('change'));
+  expect(iconMarkup('src/auth/file10.ts')).toBe(beforeIcon); expect(settingsChanges).toEqual([theme, 'default']);
+  expect(visibleChanges).toBe(0); expect(viewChanges).toBe(0); expect(requests).toHaveLength(requestCount);
+});
+
+it('remote icon notifications repaint filename SVGs and the control without changing layout or reading state', async () => {
+  codePage('src/auth/file10.ts'); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  await search('auth'); viewport().scrollTop = 240; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(paths()).toContain('src/auth/file30.ts'));
+  const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file10.ts"]')!; file.focus();
+  const beforePaths = paths(), beforeIcon = iconMarkup('src/auth/file10.ts'), requestCount = requests.length;
+  const width = document.querySelector<HTMLElement>('#opsgittrees')!.style.width;
+  GM_setValue('ogt:settings:v1', { ...await readSettings(), iconTheme: 'material' });
+  await vi.waitFor(() => expect(iconTheme().value).toBe('material'));
+  expect(iconMarkup('src/auth/file10.ts')).not.toBe(beforeIcon); expect(root().querySelector('[data-path="src/auth/file10.ts"]')).toBe(file);
+  expect(root().activeElement).toBe(file); expect(file.getAttribute('aria-selected')).toBe('true');
+  expect(document.querySelector<HTMLElement>('#opsgittrees')!.style.width).toBe(width);
+  expect(paths()).toEqual(beforePaths); expect(query().value).toBe('auth'); expect(viewport().scrollTop).toBe(240);
+  GM_setValue('ogt:settings:v1', { ...await readSettings(), iconTheme: 'future-theme' });
+  await vi.waitFor(() => expect(iconTheme().value).toBe('default'));
+  expect(iconMarkup('src/auth/file10.ts')).toBe(beforeIcon); expect(root().activeElement).toBe(file);
+  expect(paths()).toEqual(beforePaths); expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
+});
+
+it('a remote theme change while collapsed uses the replacement index when reopened', () => {
+  const initial = new TreeIndex(); initial.add([entry('initial.ts')]);
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(initial.view('complete'));
+  const defaultIcon = iconMarkup('initial.ts');
+  sidebar.setCollapsed(true);
+  sidebar.setIndex(new TreeIndex().view('loading'));
+  sidebar.setSettings({ ...defaultSettings, collapsed: true, iconTheme: 'atom' });
+  const replacement = new TreeIndex(); replacement.add([entry('replacement.ts')]); sidebar.setIndex(replacement.view('complete'));
+  sidebar.setCollapsed(false);
+  expect(paths()).toEqual(['replacement.ts']); expect(iconTheme().value).toBe('atom');
+  expect(iconMarkup('replacement.ts')).not.toBe(defaultIcon);
+});
+
+it('an immediate icon choice survives an older acknowledgement, concurrent preference changes and refresh', async () => {
+  const firstStarted = deferred<void>(), nextStarted = deferred<void>(), releaseFirst = deferred<void>(), releaseNext = deferred<void>();
+  const original = GM.setValue; let writes = 0;
+  vi.spyOn(GM, 'setValue').mockImplementation(async (key, value) => {
+    if (key === 'ogt:settings:v1') {
+      if (++writes === 1) { firstStarted.resolve(); await releaseFirst.promise; }
+      else if (writes === 3) { nextStarted.resolve(); await releaseNext.promise; }
+    }
+    await original(key, value);
+  });
+  codePage('src/auth/file10.ts'); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  await search('auth'); viewport().scrollTop = 240; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(paths()).toContain('src/auth/file30.ts'));
+  const beforePaths = paths(), defaultIcon = iconMarkup('src/auth/file10.ts'), requestCount = requests.length;
+  root().querySelector<HTMLButtonElement>('[aria-label="Open navigation settings"]')!.click(); iconTheme().focus();
+  const submit = vi.spyOn(storage, 'writeSettings'); let concurrent: Promise<void> | undefined; let atomIcon = '';
+  try {
+    iconTheme().value = 'material'; iconTheme().dispatchEvent(new Event('change'));
+    expect(submit).toHaveBeenLastCalledWith({ iconTheme: 'material' }); await firstStarted.promise;
+    expect(iconMarkup('src/auth/file10.ts')).not.toBe(defaultIcon);
+    iconTheme().value = 'atom'; iconTheme().dispatchEvent(new Event('change')); atomIcon = iconMarkup('src/auth/file10.ts');
+    expect(atomIcon).not.toBe(defaultIcon); expect(root().activeElement).toBe(iconTheme());
+    concurrent = writeSettings({ width: 340, shortcutsEnabled: false }); releaseFirst.resolve(); await concurrent; await nextStarted.promise;
+    expect(submit).toHaveBeenLastCalledWith({ iconTheme: 'atom' }); expect(iconTheme().value).toBe('atom');
+    expect(iconMarkup('src/auth/file10.ts')).toBe(atomIcon); expect(document.querySelector<HTMLElement>('#opsgittrees')!.style.width).toBe('340px');
+  } finally {
+    releaseFirst.resolve(); releaseNext.resolve(); await concurrent;
+    await vi.waitFor(async () => expect(await readSettings()).toEqual({ collapsed: false, width: 340, shortcutsEnabled: false, language: 'auto', iconTheme: 'atom' }));
+  }
+  root().querySelector<HTMLButtonElement>('[aria-label="Close navigation settings"]')!.click();
+  expect(query().value).toBe('auth'); expect(paths()).toEqual(beforePaths); expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
+  app.stop(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  expect(iconTheme().value).toBe('atom'); expect(iconMarkup('src/auth/file10.ts')).toBe(atomIcon);
+  expect(query().value).toBe('auth'); expect(paths()).toEqual(beforePaths); expect(viewport().scrollTop).toBe(240);
+  expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('src/auth/file10.ts');
 });
 
 it('an existing API failure is translated without another request when switching language', async () => {

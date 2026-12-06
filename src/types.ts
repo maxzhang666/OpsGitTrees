@@ -29,7 +29,8 @@ export interface IndexView {
 export interface TreeViewState { expanded: string[]; scrollTop: number; anchorPath: string | null; anchorOffset: number }
 export interface SearchState { query: string; view: TreeViewState; collapsed: string[] }
 export interface ViewState { browsing: TreeViewState; search: SearchState | null }
-export interface Settings { collapsed: boolean; width: number; shortcutsEnabled: boolean; language: LanguagePreference }
+export type FileIconTheme = 'default' | 'material' | 'atom';
+export interface Settings { collapsed: boolean; width: number; shortcutsEnabled: boolean; language: LanguagePreference; iconTheme: FileIconTheme }
 export interface TreeResponse { sha: string; truncated: boolean; tree: TreeEntry[] }
 export type TreeCacheValue = { kind: 'response'; response: TreeResponse } | { kind: 'split' };
 export interface GitHubClient {

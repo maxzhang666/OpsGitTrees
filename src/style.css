@@ -55,6 +55,9 @@ button:hover { background:var(--hover); }
 .expander svg { width:12px; height:12px; }
 .file-icon { width:14px; height:14px; color:var(--muted); }
 .folder-icon { color:var(--folder); }
+.file-icon .file-icon-light { display:none; }
+:host([data-theme=light]) .file-icon .file-icon-light { display:block; }
+:host([data-theme=light]) .file-icon .file-icon-normal { display:none; }
 .file-name { position:relative; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tree-row[aria-expanded] .file-name { font-weight:500; }
 .no-results { flex:1; padding:16px 10px; color:var(--muted); font-size:12px; }

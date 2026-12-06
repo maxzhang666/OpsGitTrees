@@ -41,9 +41,19 @@ GitHub 页面 → page → main → github / credentials
 | `src/search.ts` | 子串匹配、继承的目录命中、搜索展开边界与可见路径 |
 | `src/storage.ts` | 设置、阅读状态、完整索引缓存、容量淘汰和授权隔离 |
 | `src/sidebar.ts` | 原生控件、树窗口化渲染、交互、状态提示和设置面板 |
+| `src/file-icons.ts` | 按需加载和校验固定版本主题、读取独立 GM 图标缓存、本地匹配图标；未就绪时同步返回内置图标，缓存 SVG 模板并保留特殊叶子语义 |
+| `src/file-icon-themes/` | 固定上游版本的 JSON 资源、来源、许可证及主包使用的小型版本／摘要清单；完整主题不打入主包 |
 | `src/style.css` | Shadow DOM 内样式及明暗变量；页面占位样式由 page 管理 |
 | `src/i18n.ts` | 解析语言偏好、格式化参数化消息、通知现有控件更新；不引入国际化框架 |
 | `src/zh-CN.ts` | 简体中文词条，以英文原文为类型化键，英文无需重复词典 |
+
+图标资源与主脚本在同一 OpsGitTrees Git 仓库内维护，资源模块独立不意味着拆分仓库；现有目录为 `src/file-icon-themes/`，生成与版本固定工具位于 `scripts/`。
+
+主题更新先运行 `scripts/generate-file-icons.mjs`，将主题 JSON、来源记录和许可证作为资源提交发布，再运行 `node scripts/pin-file-icons.mjs <完整资源提交哈希>` 更新清单，最后构建并发布主脚本。构建会拒绝本地资源与清单长度或摘要不一致。主题 URL 固定到清单中的完整提交，而不是 `main` 或 `latest`。
+
+主题缓存使用独立键 `ogt:icons:v1:material`／`ogt:icons:v1:atom`，每个槽只保留一份 `{ sha256, text }`。缓存与下载内容都需匹配主包清单；失效缓存不作为当前版本使用。缓存读取失败仍可下载，缓存写入失败仍可在当前页面使用已校验主题；未选中的主题不下载，下载失败不自动重试。
+
+同仓库的脚本库入口由 `scripts/build-file-icon-libraries.mjs` 在 `pnpm build` 时从同一份 JSON 生成，输出到 `dist/file-icon-themes/`。每套主题单独提供经典 JS 入口、完整资源许可证和产物完整性清单；只向消费脚本注册数据，不包含下载、GM 存储或 DOM 行为。主脚本不引用这些 JS，仍采用可选 JSON 加载；接口与发布规则见 [文件图标脚本库](file-icon-library.md)。
 
 ### 共享数据
 
@@ -62,7 +72,7 @@ GitHub 页面 → page → main → github / credentials
 | `TreeViewState` | `expanded: string[], scrollTop: number, anchorPath: string \| null, anchorOffset: number`；完整保存一份展开与滚动快照 |
 | `SearchState` | `query: string, view: TreeViewState, collapsed: string[]`；query 非空，view.expanded 保存搜索期间的手动展开，collapsed 保存手动收起，自动展开按查询重新计算 |
 | `ViewState` | `browsing: TreeViewState, search: SearchState \| null`；搜索期间 browsing 冻结为进入搜索前的快照，当前搜索视图单独保存 |
-| `Settings` | `collapsed: boolean, width: number, shortcutsEnabled: boolean`；未保存时分别取 `false, 280, true`；旧的公开 Token 选项不再读取 |
+| `Settings` | `collapsed: boolean, width: number, shortcutsEnabled: boolean, language: LanguagePreference, iconTheme: 'default' \| 'material' \| 'atom'`；未保存时分别取 `false, 280, true, 'auto', 'default'`；未知图标主题回退为默认，旧的公开 Token 选项不再读取 |
 
 索引拥有者维护一份可增量更新的 Map；界面只读引用和变更通知，不在每个响应或滚动事件复制整仓库索引。
 

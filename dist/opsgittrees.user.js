@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name               OpsGitTrees
 // @namespace          OpsGitTrees
-// @version            0.1.4
+// @version            0.1.5
 // @author             maxzhang666
 // @description        Lightweight GitHub repository tree and path navigation
 // @description:zh-CN  轻量的 GitHub 仓库文件树与路径导航
@@ -10,6 +10,7 @@
 // @match              https://github.com/*
 // @sandbox            DOM
 // @connect            api.github.com
+// @connect            cdn.jsdelivr.net
 // @grant              GM.addValueChangeListener
 // @grant              GM.deleteValue
 // @grant              GM.getValue
@@ -28,6 +29,137 @@
 // @noframes
 // ==/UserScript==
 
+/*
+File icon theme licenses
+
+Material Icon Theme — package LICENSE
+=====================================
+
+The MIT License (MIT)
+Copyright (c) 2025 Material Extensions
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Atom Material Icons — extension LICENSE.md
+==========================================
+
+The MIT License (MIT)
+Copyright (c) 2023 Elior "Mallowigi" Boukhobza and Philipp "PKief" Kief
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Atom iconGenerator — root LICENSE
+=================================
+
+The MIT License (MIT)
+
+Copyright (c) 2017-2019 Elior Boukhobza
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Atom SVG artwork — embedded MIT notice (all included Atom SVGs)
+===============================================================
+
+The MIT License (MIT)
+
+Copyright (c) 2015-2024 Elior "Mallowigi" Boukhobza
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Lucide
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
 (function() {
 	"use strict";
 	var _GM = (() => typeof GM != "undefined" ? GM : void 0)();
@@ -107,6 +239,12 @@
 		"Language": "语言",
 		"Interface language": "界面语言",
 		"Follow browser": "跟随浏览器",
+		"File icon theme": "文件图标主题",
+		"Default icons": "默认图标",
+		"Material Icon Theme": "Material Icon Theme",
+		"Atom Material Icons": "Atom Material Icons",
+		"Loading icon theme… Default icons remain available.": "正在加载图标主题…默认图标仍可使用。",
+		"Icon theme unavailable. Using default icons. Switch themes or reload to try again.": "图标主题无法加载，暂用默认图标。切换主题或刷新页面可重试。",
 		"OpsGitTrees repository navigation": "OpsGitTrees 仓库文件导航",
 		"Collapse file navigation": "收起文件导航",
 		"Repository": "仓库",
@@ -1416,7 +1554,8 @@
 			collapsed: typeof value?.collapsed === "boolean" ? value.collapsed : false,
 			width: typeof value?.width === "number" && Number.isFinite(value.width) ? Math.max(200, Math.min(480, value.width)) : 280,
 			shortcutsEnabled: value?.shortcutsEnabled !== false,
-			language: value?.language === "en" || value?.language === "zh-CN" ? value.language : "auto"
+			language: value?.language === "en" || value?.language === "zh-CN" ? value.language : "auto",
+			iconTheme: value?.iconTheme === "material" || value?.iconTheme === "atom" ? value.iconTheme : "default"
 		};
 	}
 	async function readSettings() {
@@ -1856,7 +1995,145 @@
 		}
 		return result;
 	}
-	var style_default = ":host{--bg:var(--bgColor-default,var(--color-canvas-default,#fff));--input:var(--bgColor-default,var(--color-canvas-default,#fff));--fg:var(--fgColor-default,var(--color-fg-default,#1f2328));--muted:var(--fgColor-muted,var(--color-fg-muted,#59636e));--border:var(--borderColor-default,var(--color-border-default,#d1d9e0));--accent:var(--fgColor-accent,var(--color-accent-fg,#0969da));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#818b981a));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#818b9826));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#d1d9e0b3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#0969da));--on-accent:var(--control-checked-fgColor-rest,var(--color-fg-on-emphasis,#fff));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#f6f8fa));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#eff2f5));--mono:\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;color:var(--fg);--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif}:host([data-theme=dark]){--bg:var(--bgColor-default,var(--color-canvas-default,#0d1117));--input:var(--bgColor-default,var(--color-canvas-default,#0d1117));--fg:var(--fgColor-default,var(--color-fg-default,#f0f6fc));--muted:var(--fgColor-muted,var(--color-fg-muted,#9198a1));--border:var(--borderColor-default,var(--color-border-default,#3d444d));--accent:var(--fgColor-accent,var(--color-accent-fg,#4493f8));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#656c7633));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#656c7633));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#3d444db3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#1f6feb));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#212830));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#262c36));--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:0 0;border:0}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.resize:focus-visible,.viewport:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}svg{pointer-events:none;flex-shrink:0;width:16px;height:16px}button:hover{background:var(--hover)}.shell{background:var(--bg);border-right:1px solid var(--border);width:100%;height:100%;display:flex}.panel{flex-direction:column;flex:1;min-width:0;height:100%;display:flex}.header{flex-shrink:0}.repository-row,.ref-row{border-bottom:1px solid var(--border);align-items:center;gap:4px;min-height:30px;padding:2px 6px;display:flex}.icon-button{width:24px;height:24px;color:var(--muted);border-radius:var(--borderRadius-medium,6px);flex-shrink:0;place-items:center;padding:0;display:grid}.icon-button[aria-pressed=true],.search-toggle[aria-expanded=true]{background:var(--selection);color:var(--fg)}.repository-bar{flex:1;align-items:center;gap:4px;min-width:0;font-size:12px;display:flex}.repository-bar a{color:var(--accent);text-decoration:none}.repository-bar a:hover{text-decoration:underline}.owner,.repository{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.owner{max-width:40%}.repository{flex:1;font-weight:600}.repository-separator{color:var(--muted)}.ref-icon{width:14px;height:14px;color:var(--muted)}.ref-label{text-overflow:ellipsis;white-space:nowrap;min-width:0;font:11px var(--mono);color:var(--muted);flex:1;overflow:hidden}.search-bar{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);flex-shrink:0;align-items:center;gap:4px;margin:0 6px 6px;padding:0 4px 0 8px;display:flex}.search-bar:focus-within{border-color:var(--accent)}.search-bar input{background:0 0;border:0;outline:none;flex:1;min-width:0;padding:5px 0;font-size:12px}.search-bar input::-webkit-search-cancel-button{display:none}.search-bar input:placeholder-shown+.clear{display:none}.footer{border-top:1px solid var(--border);flex-shrink:0;align-items:center;display:flex}.footer .icon-button{margin:0 6px}.footer-info{flex:1;align-items:center;gap:8px;min-width:0;padding:5px 8px;display:flex}.brand{flex-shrink:0;font-size:11px;font-weight:600;line-height:16px}.status{min-width:0;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;flex:1;font-size:10px;line-height:16px;overflow:hidden}.resume,.message-token{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);padding:5px 8px;font-size:12px}.resume{color:var(--accent)}.tree-area{flex-direction:column;flex:1;min-height:0;display:flex}.tree-message{border-bottom:1px solid var(--border);overflow-wrap:anywhere;flex-direction:column;flex:0 auto;gap:8px;max-height:100%;padding:12px;font-size:12px;line-height:1.5;display:flex;overflow:auto}.tree-area.has-paths .tree-message{max-height:50%}.tree-message-title{font-weight:600}.tree-message p{color:var(--muted);margin:0}.tree-message-actions{flex-wrap:wrap;gap:6px;display:flex}.viewport{overscroll-behavior:contain;scrollbar-width:thin;flex:1;min-height:0;position:relative;overflow:auto}.tree-loading{color:var(--muted);text-align:center;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:16px;font-size:12px;display:flex;position:absolute;inset:0}.tree-loading svg{width:20px;height:20px;color:var(--accent);animation:1s linear infinite ogt-spin}@keyframes ogt-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.tree-loading svg{animation:none}}.canvas{min-width:100%;position:relative}.tree-row{border-radius:var(--borderRadius-medium,6px);width:100%;height:24px;font:12px var(--mono);color:var(--fg);text-align:left;background:0 0;border:0;align-items:center;gap:4px;padding-right:8px;text-decoration:none;display:flex;position:absolute;left:0}.tree-row:hover{background:var(--hover);text-decoration:none}.tree-row.current{background:var(--selection);color:var(--fg)}.indent-guides{background:repeating-linear-gradient(to right,var(--guide) 0 1px,transparent 1px 12px);pointer-events:none;position:absolute;top:0;bottom:0;left:14px}.expander{flex-shrink:0;place-items:center;width:12px;display:grid}.expander svg{width:12px;height:12px}.file-icon{width:14px;height:14px;color:var(--muted)}.folder-icon{color:var(--folder)}.file-name{white-space:nowrap;text-overflow:ellipsis;position:relative;overflow:hidden}.tree-row[aria-expanded] .file-name{font-weight:500}.no-results{color:var(--muted);flex:1;padding:16px 10px;font-size:12px}.settings{flex:1;min-height:0;padding:0 10px 16px;font-size:12px;overflow:auto}.settings h2{margin:22px 0 10px;font-size:12px;font-weight:600}.option{border-bottom:1px solid var(--border);justify-content:space-between;align-items:center;gap:8px;margin:16px 0;padding-bottom:16px;display:flex}.shortcut-help{color:var(--muted);margin-top:4px;font-size:11px;line-height:1.5;display:block}.option input{appearance:none;border:1px solid var(--muted);background:var(--input);cursor:pointer;border-radius:9px;flex-shrink:0;width:28px;height:16px;margin:0;position:relative}.option input:before{content:\"\";background:var(--muted);border-radius:50%;width:10px;height:10px;position:absolute;top:2px;left:2px}.option input:checked{background:var(--checked);border-color:var(--checked)}.option input:checked:before{background:var(--on-accent);transform:translate(12px)}.language-option{gap:7px;margin:8px 0 16px;display:grid}.language-option select{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);width:100%;min-width:0;padding:5px 7px}.settings button{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);margin:6px 0;padding:6px 8px}.settings button:hover{background:var(--button-hover)}.identity{color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.connection-status{overflow-wrap:anywhere;color:var(--muted)}.connection-status:empty{display:none}.rail{writing-mode:vertical-rl;width:24px;height:100%;color:var(--muted);text-align:start;padding:12px 4px;font-size:11px;display:none}.collapsed .panel,.collapsed .resize{display:none}.collapsed .rail{display:block}.resize{cursor:col-resize;touch-action:none;width:6px;position:absolute;top:0;bottom:0;right:-3px}.resize:hover,.resize:focus-visible{background:var(--accent);opacity:.5}";
+	var manifest_default = {
+		revision: "ad94b47e2fd6c16c2d5efe4d1ec89c327102f139",
+		themes: {
+			"material": {
+				"bytes": 1143605,
+				"sha256": "b1dbcb7ce09554134271057cb643a7f0c670b921acfcb056202f2850755f1532"
+			},
+			"atom": {
+				"bytes": 3310745,
+				"sha256": "82909ea686333639bcd570f66ec2cedb3a7a2eef9d184bc12bb18d13da8dded0"
+			}
+		}
+	};
+	var themes = {};
+	var pendingThemes = new Map();
+	var templates = {
+		material: new Map(),
+		atom: new Map()
+	};
+	var svgNamespace = "http://www.w3.org/2000/svg";
+	async function verifiedTheme(text, theme) {
+		if (typeof text !== "string" || text.length > manifest_default.themes[theme].bytes) return;
+		const bytes = new TextEncoder().encode(text), expected = manifest_default.themes[theme];
+		if (bytes.length !== expected.bytes) return;
+		const digest = await crypto.subtle.digest("SHA-256", bytes);
+		if (Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("") !== expected.sha256) return;
+		return JSON.parse(text);
+	}
+	async function readTheme(theme) {
+		const key = "ogt:icons:v1:" + theme, expected = manifest_default.themes[theme];
+		try {
+			const cached = await _GM.getValue(key, null);
+			if (cached?.sha256 === expected.sha256) {
+				const data = await verifiedTheme(cached.text, theme);
+				if (data) {
+					themes[theme] = data;
+					return true;
+				}
+			}
+		} catch {}
+		const url = "https://cdn.jsdelivr.net/gh/maxzhang666/OpsGitTrees@" + manifest_default.revision + "/src/file-icon-themes/" + theme + ".json";
+		const response = await _GM.xmlHttpRequest({
+			method: "GET",
+			url,
+			headers: { Accept: "application/json" },
+			responseType: "text",
+			anonymous: true,
+			redirect: "error",
+			timeout: 15e3
+		});
+		if (response.status < 200 || response.status >= 300 || response.finalUrl !== url) return false;
+		const data = await verifiedTheme(response.responseText, theme);
+		if (!data) return false;
+		themes[theme] = data;
+		try {
+			await _GM.setValue(key, {
+				sha256: expected.sha256,
+				text: response.responseText
+			});
+		} catch {}
+		return true;
+	}
+	function loadFileIconTheme(theme) {
+		if (theme === "default" || themes[theme]) return Promise.resolve(true);
+		let pending = pendingThemes.get(theme);
+		if (!pending) {
+			pending = readTheme(theme).catch(() => false).finally(() => pendingThemes.delete(theme));
+			pendingThemes.set(theme, pending);
+		}
+		return pending;
+	}
+	function association(theme, light, map, key) {
+		const override = light?.[map];
+		if (override && Object.hasOwn(override, key)) return override[key];
+		if (Object.hasOwn(theme[map], key)) return theme[map][key];
+		if (map === "folderNamesExpanded" && Object.hasOwn(theme.folderNames, key)) return theme.expandedIcons[theme.folderNames[key]];
+	}
+	function resolve(theme, entry, expanded, light) {
+		const name = entry.name.toLowerCase();
+		const slash = entry.path.lastIndexOf("/");
+		const parent = slash < 0 ? "" : entry.path.slice(entry.path.lastIndexOf("/", slash - 1) + 1, slash).toLowerCase() + "/";
+		if (entry.type === "tree") {
+			if (expanded) {
+				const opened = parent && association(theme, light, "folderNamesExpanded", parent + name) || association(theme, light, "folderNamesExpanded", name);
+				if (opened) return opened;
+			}
+			return parent && association(theme, light, "folderNames", parent + name) || association(theme, light, "folderNames", name) || expanded && (light?.folderExpanded || theme.folderExpanded) || light?.folder || theme.folder;
+		}
+		const filename = parent && association(theme, light, "fileNames", parent + name) || association(theme, light, "fileNames", name);
+		if (filename) return filename;
+		for (let pass = parent ? 0 : 1; pass < 2; pass++) for (let dot = name.indexOf("."); dot >= 0; dot = name.indexOf(".", dot + 1)) {
+			const suffix = name.slice(dot + 1);
+			const extension = association(theme, light, "fileExtensions", pass === 0 ? parent + suffix : suffix);
+			if (extension) return extension;
+		}
+		return light?.file || theme.file;
+	}
+	function fileIcon(entry, theme, expanded = false) {
+		const folder = entry.type === "tree";
+		if (entry.type === "commit" || entry.mode === "120000") return svgIcon("link", "file-icon");
+		const className = "file-icon" + (folder ? " folder-icon" : "");
+		if (theme === "default") return svgIcon(folder ? "folder" : "file", className);
+		const data = themes[theme];
+		if (!data) return svgIcon(folder ? "folder" : "file", className);
+		const normalId = resolve(data, entry, expanded);
+		const lightId = data.light ? resolve(data, entry, expanded, data.light) : normalId;
+		const key = normalId + "\0" + lightId;
+		let template = templates[theme].get(key);
+		if (!template) {
+			const fallback = folder ? data.folder : data.file;
+			const normal = Object.hasOwn(data.icons, normalId) ? data.icons[normalId] : data.icons[fallback];
+			if (!normal) return svgIcon(folder ? "folder" : "file", className);
+			const parser = new DOMParser();
+			template = document.importNode(parser.parseFromString(normal, "image/svg+xml").documentElement, true);
+			const light = lightId !== normalId && Object.hasOwn(data.icons, lightId) ? data.icons[lightId] : void 0;
+			if (light && light !== normal) {
+				const pair = document.createElementNS(svgNamespace, "svg");
+				pair.setAttribute("viewBox", "0 0 24 24");
+				const lightIcon = document.importNode(parser.parseFromString(light, "image/svg+xml").documentElement, true);
+				template.classList.add("file-icon-normal");
+				lightIcon.classList.add("file-icon-light");
+				for (const variant of [template, lightIcon]) {
+					variant.setAttribute("width", "24");
+					variant.setAttribute("height", "24");
+					variant.style.width = "100%";
+					variant.style.height = "100%";
+				}
+				pair.append(template, lightIcon);
+				template = pair;
+			}
+			template.classList.add("file-icon");
+			if (folder) template.classList.add("folder-icon");
+			template.setAttribute("aria-hidden", "true");
+			template.setAttribute("focusable", "false");
+			templates[theme].set(key, template);
+		}
+		return template.cloneNode(true);
+	}
+	var style_default = ":host{--bg:var(--bgColor-default,var(--color-canvas-default,#fff));--input:var(--bgColor-default,var(--color-canvas-default,#fff));--fg:var(--fgColor-default,var(--color-fg-default,#1f2328));--muted:var(--fgColor-muted,var(--color-fg-muted,#59636e));--border:var(--borderColor-default,var(--color-border-default,#d1d9e0));--accent:var(--fgColor-accent,var(--color-accent-fg,#0969da));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#818b981a));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#818b9826));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#d1d9e0b3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#0969da));--on-accent:var(--control-checked-fgColor-rest,var(--color-fg-on-emphasis,#fff));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#f6f8fa));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#eff2f5));--mono:\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;color:var(--fg);--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif}:host([data-theme=dark]){--bg:var(--bgColor-default,var(--color-canvas-default,#0d1117));--input:var(--bgColor-default,var(--color-canvas-default,#0d1117));--fg:var(--fgColor-default,var(--color-fg-default,#f0f6fc));--muted:var(--fgColor-muted,var(--color-fg-muted,#9198a1));--border:var(--borderColor-default,var(--color-border-default,#3d444d));--accent:var(--fgColor-accent,var(--color-accent-fg,#4493f8));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#656c7633));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#656c7633));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#3d444db3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#1f6feb));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#212830));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#262c36));--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:0 0;border:0}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.resize:focus-visible,.viewport:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}svg{pointer-events:none;flex-shrink:0;width:16px;height:16px}button:hover{background:var(--hover)}.shell{background:var(--bg);border-right:1px solid var(--border);width:100%;height:100%;display:flex}.panel{flex-direction:column;flex:1;min-width:0;height:100%;display:flex}.header{flex-shrink:0}.repository-row,.ref-row{border-bottom:1px solid var(--border);align-items:center;gap:4px;min-height:30px;padding:2px 6px;display:flex}.icon-button{width:24px;height:24px;color:var(--muted);border-radius:var(--borderRadius-medium,6px);flex-shrink:0;place-items:center;padding:0;display:grid}.icon-button[aria-pressed=true],.search-toggle[aria-expanded=true]{background:var(--selection);color:var(--fg)}.repository-bar{flex:1;align-items:center;gap:4px;min-width:0;font-size:12px;display:flex}.repository-bar a{color:var(--accent);text-decoration:none}.repository-bar a:hover{text-decoration:underline}.owner,.repository{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.owner{max-width:40%}.repository{flex:1;font-weight:600}.repository-separator{color:var(--muted)}.ref-icon{width:14px;height:14px;color:var(--muted)}.ref-label{text-overflow:ellipsis;white-space:nowrap;min-width:0;font:11px var(--mono);color:var(--muted);flex:1;overflow:hidden}.search-bar{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);flex-shrink:0;align-items:center;gap:4px;margin:0 6px 6px;padding:0 4px 0 8px;display:flex}.search-bar:focus-within{border-color:var(--accent)}.search-bar input{background:0 0;border:0;outline:none;flex:1;min-width:0;padding:5px 0;font-size:12px}.search-bar input::-webkit-search-cancel-button{display:none}.search-bar input:placeholder-shown+.clear{display:none}.footer{border-top:1px solid var(--border);flex-shrink:0;align-items:center;display:flex}.footer .icon-button{margin:0 6px}.footer-info{flex:1;align-items:center;gap:8px;min-width:0;padding:5px 8px;display:flex}.brand{flex-shrink:0;font-size:11px;font-weight:600;line-height:16px}.status{min-width:0;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;flex:1;font-size:10px;line-height:16px;overflow:hidden}.resume,.message-token{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);padding:5px 8px;font-size:12px}.resume{color:var(--accent)}.tree-area{flex-direction:column;flex:1;min-height:0;display:flex}.tree-message{border-bottom:1px solid var(--border);overflow-wrap:anywhere;flex-direction:column;flex:0 auto;gap:8px;max-height:100%;padding:12px;font-size:12px;line-height:1.5;display:flex;overflow:auto}.tree-area.has-paths .tree-message{max-height:50%}.tree-message-title{font-weight:600}.tree-message p{color:var(--muted);margin:0}.tree-message-actions{flex-wrap:wrap;gap:6px;display:flex}.viewport{overscroll-behavior:contain;scrollbar-width:thin;flex:1;min-height:0;position:relative;overflow:auto}.tree-loading{color:var(--muted);text-align:center;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:16px;font-size:12px;display:flex;position:absolute;inset:0}.tree-loading svg{width:20px;height:20px;color:var(--accent);animation:1s linear infinite ogt-spin}@keyframes ogt-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.tree-loading svg{animation:none}}.canvas{min-width:100%;position:relative}.tree-row{border-radius:var(--borderRadius-medium,6px);width:100%;height:24px;font:12px var(--mono);color:var(--fg);text-align:left;background:0 0;border:0;align-items:center;gap:4px;padding-right:8px;text-decoration:none;display:flex;position:absolute;left:0}.tree-row:hover{background:var(--hover);text-decoration:none}.tree-row.current{background:var(--selection);color:var(--fg)}.indent-guides{background:repeating-linear-gradient(to right,var(--guide) 0 1px,transparent 1px 12px);pointer-events:none;position:absolute;top:0;bottom:0;left:14px}.expander{flex-shrink:0;place-items:center;width:12px;display:grid}.expander svg{width:12px;height:12px}.file-icon{width:14px;height:14px;color:var(--muted)}.folder-icon{color:var(--folder)}.file-icon .file-icon-light{display:none}:host([data-theme=light]) .file-icon .file-icon-light{display:block}:host([data-theme=light]) .file-icon .file-icon-normal{display:none}.file-name{white-space:nowrap;text-overflow:ellipsis;position:relative;overflow:hidden}.tree-row[aria-expanded] .file-name{font-weight:500}.no-results{color:var(--muted);flex:1;padding:16px 10px;font-size:12px}.settings{flex:1;min-height:0;padding:0 10px 16px;font-size:12px;overflow:auto}.settings h2{margin:22px 0 10px;font-size:12px;font-weight:600}.option{border-bottom:1px solid var(--border);justify-content:space-between;align-items:center;gap:8px;margin:16px 0;padding-bottom:16px;display:flex}.shortcut-help{color:var(--muted);margin-top:4px;font-size:11px;line-height:1.5;display:block}.option input{appearance:none;border:1px solid var(--muted);background:var(--input);cursor:pointer;border-radius:9px;flex-shrink:0;width:28px;height:16px;margin:0;position:relative}.option input:before{content:\"\";background:var(--muted);border-radius:50%;width:10px;height:10px;position:absolute;top:2px;left:2px}.option input:checked{background:var(--checked);border-color:var(--checked)}.option input:checked:before{background:var(--on-accent);transform:translate(12px)}.language-option{gap:7px;margin:8px 0 16px;display:grid}.language-option select{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);width:100%;min-width:0;padding:5px 7px}.settings button{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);margin:6px 0;padding:6px 8px}.settings button:hover{background:var(--button-hover)}.identity{color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.connection-status{overflow-wrap:anywhere;color:var(--muted)}.connection-status:empty{display:none}.rail{writing-mode:vertical-rl;width:24px;height:100%;color:var(--muted);text-align:start;padding:12px 4px;font-size:11px;display:none}.collapsed .panel,.collapsed .resize{display:none}.collapsed .rail{display:block}.resize{cursor:col-resize;touch-action:none;width:6px;position:absolute;top:0;bottom:0;right:-3px}.resize:hover,.resize:focus-visible{background:var(--accent);opacity:.5}";
 	var rowHeight = 24;
 	var emptySnapshot = () => ({
 		expanded: [],
@@ -1994,6 +2271,26 @@
 		language.value = settings.language;
 		languageLabel.append(language);
 		settingsPanel.append(languageLabel);
+		const iconThemeLabel = element("label", "language-option");
+		iconThemeLabel.append(text("span", "", "File icon theme"));
+		const iconTheme = element("select");
+		translations.bind(iconTheme, msg("File icon theme"), "aria-label");
+		for (const [value, label] of [
+			["default", "Default icons"],
+			["material", "Material Icon Theme"],
+			["atom", "Atom Material Icons"]
+		]) {
+			const option = text("option", "", label);
+			option.value = value;
+			iconTheme.append(option);
+		}
+		iconTheme.value = settings.iconTheme;
+		iconThemeLabel.append(iconTheme);
+		settingsPanel.append(iconThemeLabel);
+		const iconThemeStatus = element("p", "icon-theme-status connection-status");
+		iconThemeStatus.setAttribute("role", "status");
+		settingsPanel.append(iconThemeStatus);
+		let iconThemeMessage = "", iconGeneration = 0, destroyed = false;
 		const shortcutsLabel = element("label", "option"), shortcuts = element("input");
 		shortcuts.type = "checkbox";
 		shortcuts.checked = settings.shortcutsEnabled;
@@ -2168,7 +2465,7 @@
 				row.append(guides);
 				const expander = element("span", "expander");
 				if (entry.type === "tree") expander.append(svgIcon(expanded.has(path) ? "down" : "right"));
-				const icon = svgIcon(entry.type === "tree" ? "folder" : entry.type === "commit" || entry.mode === "120000" ? "link" : "file", "file-icon" + (entry.type === "tree" ? " folder-icon" : ""));
+				const icon = fileIcon(entry, settings.iconTheme, expanded.has(path));
 				const name = element("span", "file-name", entry.name);
 				row.append(expander, icon, name);
 				if (entry.type === "tree") {
@@ -2195,6 +2492,26 @@
 			if (focused) [...canvas.querySelectorAll("[data-path]")].find((el) => el.dataset.path === focused)?.focus({ preventScroll: true });
 			const visible = paths.slice(start, end);
 			for (const listener of visibleListeners) listener(visible);
+		}
+		function repaintIcons() {
+			if (settings.collapsed) return;
+			for (const row of canvas.children) {
+				const path = row.dataset.path;
+				row.querySelector(".file-icon")?.replaceWith(fileIcon(index.entries.get(path), settings.iconTheme, expanded.has(path)));
+			}
+		}
+		function updateIcons() {
+			const theme = settings.iconTheme, generation = ++iconGeneration;
+			repaintIcons();
+			iconThemeMessage = theme === "default" ? "" : msg("Loading icon theme… Default icons remain available.");
+			iconThemeStatus.textContent = renderText(iconThemeMessage);
+			if (theme === "default") return;
+			loadFileIconTheme(theme).then((ready) => {
+				if (destroyed || generation !== iconGeneration) return;
+				iconThemeMessage = ready ? "" : msg("Icon theme unavailable. Using default icons. Switch themes or reload to try again.");
+				iconThemeStatus.textContent = renderText(iconThemeMessage);
+				if (ready) repaintIcons();
+			});
 		}
 		function restorePosition() {
 			const state = snapshot();
@@ -2365,6 +2682,11 @@
 			settings.language = language.value;
 			settingsChanged();
 		});
+		iconTheme.addEventListener("change", () => {
+			settings.iconTheme = iconTheme.value;
+			updateIcons();
+			settingsChanged();
+		});
 		resume.addEventListener("click", () => {
 			for (const listener of resumeListeners) listener();
 		});
@@ -2421,12 +2743,14 @@
 			renderStatus();
 			renderAuth();
 			connectionStatus.textContent = renderText(connectionMessage);
+			iconThemeStatus.textContent = renderText(iconThemeMessage);
 			rebuild();
 		});
 		renderSettingsToggle();
 		renderAuth();
 		renderStatus();
 		updateLayout();
+		updateIcons();
 		return {
 			reconnect() {
 				if (host.isConnected) return;
@@ -2475,11 +2799,14 @@
 			},
 			setSettings(next) {
 				const layoutChanged = settings.collapsed !== next.collapsed || settings.width !== next.width;
+				const iconThemeChanged = settings.iconTheme !== next.iconTheme;
 				if (next.collapsed && !settings.collapsed) capture();
 				settings = { ...next };
 				shortcuts.checked = settings.shortcutsEnabled;
 				language.value = settings.language;
+				iconTheme.value = settings.iconTheme;
 				if (layoutChanged) updateLayout();
+				if (iconThemeChanged) updateIcons();
 			},
 			setCollapsed,
 			setIndex,
@@ -2514,6 +2841,7 @@
 				connectionStatus.textContent = renderText(message);
 			},
 			destroy() {
+				destroyed = true;
 				clearTimeout(searchTimer);
 				clearTimeout(resumeTimer);
 				cancelAnimationFrame(scrollFrame);
@@ -2653,11 +2981,12 @@
 				saveTimer = setTimeout(flushView, 300);
 			});
 			handle.onSettingsChange((next) => {
-				const immediate = settings.shortcutsEnabled !== next.shortcutsEnabled || settings.language !== next.language;
+				const immediate = settings.shortcutsEnabled !== next.shortcutsEnabled || settings.language !== next.language || settings.iconTheme !== next.iconTheme;
 				if (settings.collapsed !== next.collapsed) pendingSettings.collapsed = next.collapsed;
 				if (settings.width !== next.width) pendingSettings.width = next.width;
 				if (settings.shortcutsEnabled !== next.shortcutsEnabled) pendingSettings.shortcutsEnabled = next.shortcutsEnabled;
 				if (settings.language !== next.language) pendingSettings.language = next.language;
+				if (settings.iconTheme !== next.iconTheme) pendingSettings.iconTheme = next.iconTheme;
 				applySettings(next);
 				clearTimeout(settingsTimer);
 				if (immediate) flushSettings();

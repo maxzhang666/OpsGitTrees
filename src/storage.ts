@@ -4,7 +4,7 @@ import { parseTreeResponse } from './github';
 import { msg, renderText } from './i18n';
 import type { AuthScope, CommitContext, RepoContext, Settings, TreeCacheValue, TreeEntry, TreeResponse, ViewState } from './types';
 
-export const defaultSettings: Settings = { collapsed: false, width: 280, shortcutsEnabled: true, language: 'auto' };
+export const defaultSettings: Settings = { collapsed: false, width: 280, shortcutsEnabled: true, language: 'auto', iconTheme: 'default' };
 const settingsKey = 'ogt:settings:v1';
 const prefix = 'ogt:data:v1:';
 const cachePrefix = 'ogt:cache:v2:';
@@ -225,7 +225,7 @@ async function writeRecord(key: string, context: CommitContext, scope: AuthScope
   });
 }
 function normalizeSettings(value?: Partial<Settings> | null): Settings {
-  return { collapsed: typeof value?.collapsed === 'boolean' ? value.collapsed : false, width: typeof value?.width === 'number' && Number.isFinite(value.width) ? Math.max(200, Math.min(480, value.width)) : 280, shortcutsEnabled: value?.shortcutsEnabled !== false, language: value?.language === 'en' || value?.language === 'zh-CN' ? value.language : 'auto' };
+  return { collapsed: typeof value?.collapsed === 'boolean' ? value.collapsed : false, width: typeof value?.width === 'number' && Number.isFinite(value.width) ? Math.max(200, Math.min(480, value.width)) : 280, shortcutsEnabled: value?.shortcutsEnabled !== false, language: value?.language === 'en' || value?.language === 'zh-CN' ? value.language : 'auto', iconTheme: value?.iconTheme === 'material' || value?.iconTheme === 'atom' ? value.iconTheme : 'default' };
 }
 export async function readSettings(): Promise<Settings> { return normalizeSettings(await GM.getValue<Partial<Settings>>(settingsKey, {})); }
 export async function writeSettings(changes: Partial<Settings>): Promise<void> {

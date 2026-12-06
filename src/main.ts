@@ -89,11 +89,12 @@ export async function startApplication(): Promise<{ stop(): void }> {
     const handle = mountSidebar(settings); sidebar = handle; handle.setAuth(auth);
     handle.onViewChange(() => { clearTimeout(saveTimer); saveTimer = setTimeout(flushView, 300); });
     handle.onSettingsChange(next => {
-      const immediate = settings.shortcutsEnabled !== next.shortcutsEnabled || settings.language !== next.language;
+      const immediate = settings.shortcutsEnabled !== next.shortcutsEnabled || settings.language !== next.language || settings.iconTheme !== next.iconTheme;
       if (settings.collapsed !== next.collapsed) pendingSettings.collapsed = next.collapsed;
       if (settings.width !== next.width) pendingSettings.width = next.width;
       if (settings.shortcutsEnabled !== next.shortcutsEnabled) pendingSettings.shortcutsEnabled = next.shortcutsEnabled;
       if (settings.language !== next.language) pendingSettings.language = next.language;
+      if (settings.iconTheme !== next.iconTheme) pendingSettings.iconTheme = next.iconTheme;
       applySettings(next); clearTimeout(settingsTimer);
       if (immediate) flushSettings(); else settingsTimer = setTimeout(flushSettings, 300);
     });
