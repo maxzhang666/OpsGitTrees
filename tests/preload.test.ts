@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { createGitHubClient } from '../src/github';
 import { renderText } from '../src/i18n';
 import { startPreload } from '../src/preload';
-import { readTreeBlock, writeTreeBlock } from '../src/storage';
+import { readTreeBlock, writeTreeBlock } from '../src/storage/repository-store';
 import type { IndexView } from '../src/types';
 import { context, entry, sha } from './fixtures';
 import { GM, deferred, requests, setHttpHandler, values, type Reply } from './gm';

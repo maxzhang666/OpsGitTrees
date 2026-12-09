@@ -2,6 +2,7 @@ import type { GmXmlhttpRequestOption, GmResponseEvent } from '$';
 
 export interface Reply { body: unknown; status?: number; headers?: string; finalUrl?: string }
 export const values = new Map<string, unknown>();
+export function GM_log(_message: string): void {}
 export const menus = new Map<string, () => void>();
 export const GM_info = { scriptHandler: 'ScriptCat', sandboxMode: 'raw', scriptMetaStr: '// @inject-into content', version: '1.5.2' };
 export const requests: GmXmlhttpRequestOption<'json' | 'text'>[] = [];

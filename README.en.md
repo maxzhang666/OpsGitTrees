@@ -88,6 +88,7 @@ No Token is required to get started with public repositories. The script support
 - **Adjust the sidebar**: Use the top-left button to collapse it, or the **FILES** tab on the left to reopen it. Drag the sidebar's right edge to adjust its width.
 - **Change the language**: Go to **Settings → Language** and choose **Follow browser / 简体中文 / English**. No refresh is needed. General settings, including language, sync across tabs using the same userscript manager instance.
 - **Change file icons**: Go to **Settings → File icon theme** and choose Default icons, Material Icon Theme, or Atom Material Icons. Your selection is saved globally and synced across tabs.
+- **Manage the directory cache**: View the cache entry count and manually clear the directory cache in **Settings**. Reading positions, general settings, Tokens, and icon themes are preserved.
 
 ### Keyboard Shortcuts
 

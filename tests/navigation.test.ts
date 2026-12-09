@@ -6,8 +6,10 @@ import { application, startApplication } from '../src/main';
 import { relayPageNavigation } from '../src/page';
 import { clearToken, configureToken, readAuthScope } from '../src/credentials';
 import { mountSidebar } from '../src/sidebar';
-import { defaultSettings, readSettings, readView, writeSettings, writeView } from '../src/storage';
-import * as storage from '../src/storage';
+import { readView, writeView } from '../src/storage/repository-store';
+import * as storage from '../src/storage/repository-store';
+import { defaultSettings, readSettings, writeSettings } from '../src/settings';
+import * as settings from '../src/settings';
 import { TreeIndex } from '../src/tree-index';
 import type { SidebarHandle } from '../src/types';
 import { codePage, context, entry, sha } from './fixtures';
@@ -261,6 +263,23 @@ it('a public page hint shows the cached tree before repository verification comp
   metadata.resolve({ body: { id: 1, visibility: 'public' } }); await new Promise(done => setTimeout(done, 0));
   expect(paths()).toContain('docs'); expect(requests).toHaveLength(1);
 });
+it('restores a warm streamed page before metadata resolves without refetching page context', async () => {
+  await warmPublicHint();
+  vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
+  document.querySelector('react-app')!.remove();
+  const metadata = deferred<{ body: unknown }>();
+  setHttpHandler(async ({ url }) => { if (new URL(url).pathname === '/repos/example/repo') return metadata.promise; throw new Error('unexpected ' + url); });
+  const fetchPage = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Page context must come from the initial document'));
+  const starting = startApplication();
+  const script = document.createElement('script'); script.type = 'application/json'; script.setAttribute('data-tsr-stream-part', '');
+  script.textContent = '$_TSR.router=($R=>$R[0]={repo:$R[1]={id:1,ownerLogin:"example",name:"repo",public:!0,private:!1},payload:$R[2]={path:"/",refInfo:$R[3]={name:"main",refType:"branch",currentOid:"' + sha(1) + '"}}})($R["tsr"]);';
+  document.body.append(script); script.remove(); await Promise.resolve(); document.dispatchEvent(new Event('DOMContentLoaded'));
+  app = await starting;
+  await vi.waitFor(() => { expect(status()).toContain('Complete'); expect(paths()).toContain('docs'); });
+  expect(fetchPage).not.toHaveBeenCalled();
+  expect(requests.map(r => new URL(r.url).pathname)).toEqual(['/repos/example/repo']);
+  metadata.resolve({ body: { id: 1, visibility: 'public' } });
+});
 it('a contradicted public page hint drops the cached tree and reloads strictly', async () => {
   await warmPublicHint(); const metadata = deferred<{ body: unknown }>(); let calls = 0;
   setHttpHandler(async ({ url }) => { if (new URL(url).pathname !== '/repos/example/repo') throw new Error('unexpected ' + url); return ++calls === 1 ? metadata.promise : { body: { id: 1, visibility: 'private' } }; });
@@ -387,13 +406,15 @@ it('commit and block cache I/O failure still permits usable network-loaded paths
   expect(requests.filter(r => r.url.includes('/git/trees/'))).toHaveLength(1);
   expect([...values.keys()].some(key => key.startsWith('ogt:cache:v2:'))).toBe(false);
 });
-it('oversizedSnapshotRemainsUsableInMemory', async () => {
-  codePage(); const entries = Array.from({ length: 10000 }, (_, i) => entry('f' + i + '-' + 'x'.repeat(900)));
-  expect(new TextEncoder().encode(JSON.stringify({ sha: sha(2), truncated: false, tree: entries })).byteLength).toBeGreaterThan(16 * 1024 * 1024);
-  setHttpHandler(async ({ url }) => url.includes('/git/trees/') ? { body: { sha: sha(2), truncated: false, tree: entries } } : url.includes('/git/commits/') ? { body: { sha: sha(1), tree: { sha: sha(2) } } } : { body: { id: 1, visibility: 'public' } });
-  app = await startApplication(); await vi.waitFor(() => expect(status()).toMatch(/persistent.cache budget/i)); expect(status()).toContain('Complete'); expect(status()).toMatch(/memory/i);
-  expect([...values.keys()].some(key => key.startsWith('ogt:data:v1:["tree",') || key.startsWith('ogt:cache:v2:["tree",'))).toBe(false);
-  await search('f9999-'); expect(paths()).toEqual(['f9999-' + 'x'.repeat(900)]);
+it('startup reads only the active repository cache without enumerating other repositories', async () => {
+  const otherKey = 'ogt:cache:v2:' + JSON.stringify(['tree', 2, sha(99), true, 'public']);
+  values.set(otherKey, 'another repository');
+  const listValues = vi.spyOn(GM, 'listValues'), getValue = vi.spyOn(GM, 'getValue');
+  codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  expect(paths()).toContain('docs');
+  expect(listValues).not.toHaveBeenCalled();
+  expect(getValue.mock.calls.map(([key]) => key)).not.toContain(otherKey);
+  expect(values.get(otherKey)).toBe('another repository');
 });
 it('initial deep-file positioning never overrides a saved collapsed preference', async () => {
   await writeSettings({ ...defaultSettings, collapsed: true }); codePage('src/auth/file00.ts'); api();
@@ -574,7 +595,7 @@ it('an immediate icon choice survives an older acknowledgement, concurrent prefe
   await search('auth'); viewport().scrollTop = 240; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(paths()).toContain('src/auth/file30.ts'));
   const beforePaths = paths(), defaultIcon = iconMarkup('src/auth/file10.ts'), requestCount = requests.length;
   root().querySelector<HTMLButtonElement>('[aria-label="Open navigation settings"]')!.click(); iconTheme().focus();
-  const submit = vi.spyOn(storage, 'writeSettings'); let concurrent: Promise<void> | undefined; let atomIcon = '';
+  const submit = vi.spyOn(settings, 'writeSettings'); let concurrent: Promise<void> | undefined; let atomIcon = '';
   try {
     iconTheme().value = 'material'; iconTheme().dispatchEvent(new Event('change'));
     expect(submit).toHaveBeenLastCalledWith({ iconTheme: 'material' }); await firstStarted.promise;
@@ -649,6 +670,52 @@ it('the header settings round trip keeps the filtered tree and its reading posit
   expect(root().querySelector<HTMLElement>('.search-bar')!.hidden).toBe(false);
   expect(sidebar.getView()).toEqual(before); expect(viewport().scrollTop).toBe(48);
 });
+it('settings clear directory caches without losing the live filtered tree or saved reading state', async () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
+  await search('auth'); viewport().scrollTop = 48;
+  const before = sidebar.getView(), beforePaths = paths(), scope = await readAuthScope();
+  await writeView(context, scope, before);
+  await storage.writeCommitTree(context, scope);
+  await storage.writeTreeBlock(context, scope, context.rootTreeSha, true, { sha: context.rootTreeSha, truncated: false, tree: [entry('cached.ts')] });
+  values.set('ogt:data:v1:' + JSON.stringify(['tree', 2, sha(99), 'public']), 'legacy directory cache');
+  root().querySelector<HTMLButtonElement>('.settings-toggle')!.click();
+  await vi.waitFor(() => expect(root().querySelector('.cache-count')!.textContent).toContain('3'));
+  setLanguage('zh-CN');
+  expect(root().querySelector('.clear-directory-cache')!.textContent).toBe('清理目录缓存');
+  expect(root().querySelector('.cache-count')!.textContent).toContain('3');
+  root().querySelector<HTMLButtonElement>('.clear-directory-cache')!.click();
+  await vi.waitFor(() => expect(root().querySelector('.cache-count')!.textContent).toContain('0'));
+  expect(await storage.countDirectoryCache()).toBe(0); expect(await readView(context, scope)).toEqual(before);
+  expect(root().querySelector('.cache-status')!.textContent).toContain('已清理');
+  root().querySelector<HTMLButtonElement>('.settings-toggle')!.click();
+  expect(query().value).toBe('auth'); expect(sidebar.getView()).toEqual(before); expect(paths()).toEqual(beforePaths);
+});
+
+it('a failed manual clear reports the failure and keeps the remaining cache count', async () => {
+  const scope = await readAuthScope(); await storage.writeCommitTree(context, scope);
+  sidebar = mountSidebar(defaultSettings);
+  root().querySelector<HTMLButtonElement>('.settings-toggle')!.click();
+  const clear = root().querySelector<HTMLButtonElement>('.clear-directory-cache')!;
+  await vi.waitFor(() => expect(clear.disabled).toBe(false));
+  vi.spyOn(GM, 'deleteValue').mockRejectedValueOnce(new Error('Storage deletion denied'));
+  clear.click(); expect(clear.disabled).toBe(true);
+  await vi.waitFor(() => expect(root().querySelector('.cache-status')!.textContent).toMatch(/failed/i));
+  expect(root().querySelector('.cache-count')!.textContent).toContain('1');
+  expect(clear.disabled).toBe(false); expect(await storage.countDirectoryCache()).toBe(1);
+});
+
+it('a cache-count failure does not claim zero or prevent a later manual clear', async () => {
+  const scope = await readAuthScope(); await storage.writeCommitTree(context, scope);
+  vi.spyOn(GM, 'listValues').mockRejectedValueOnce(new Error('Cache listing unavailable'));
+  sidebar = mountSidebar(defaultSettings);
+  root().querySelector<HTMLButtonElement>('.settings-toggle')!.click();
+  await vi.waitFor(() => expect(root().querySelector('.cache-count')!.textContent).toMatch(/could not count/i));
+  const clear = root().querySelector<HTMLButtonElement>('.clear-directory-cache')!;
+  expect(clear.disabled).toBe(false); clear.click();
+  await vi.waitFor(() => expect(root().querySelector('.cache-count')!.textContent).toContain('0'));
+  expect(await storage.countDirectoryCache()).toBe(0);
+});
+
 
 it('on-demand search keeps active filters visible and Escape restores browsing before closing', async () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());

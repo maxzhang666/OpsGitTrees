@@ -1,6 +1,7 @@
 import { GM } from '$';
 import { msg, renderText, type Text } from './i18n';
 import type { GitHubClient, PageContext, RepositoryMetadata, TreeEntry, TreeResponse } from './types';
+import { measureAsync, measureSync } from './performance-diagnostics';
 
 export class ApiError extends Error {
   constructor(public readonly kind: 'auth' | 'forbidden' | 'rate' | 'not-found' | 'conflict' | 'network' | 'invalid', public readonly detail: Text, public readonly resumeAt: number | null = null) { super(renderText(detail)); this.name = 'ApiError'; }
@@ -74,21 +75,21 @@ export function createGitHubClient(token: string | null): GitHubClient {
       return { id: data.id, login: data.login };
     },
     async getRepository(owner, repo, signal) {
-      const data = await request(repoPath(owner, repo), signal);
+      const data = await measureAsync('api.repository.request', 0, () => request(repoPath(owner, repo), signal));
       const visibility = data.visibility;
       if (typeof data.id !== 'number' || (visibility !== 'public' && visibility !== 'private' && visibility !== 'internal')) throw new ApiError('invalid', msg('GitHub returned invalid repository metadata.'));
       return { owner, repo, repoId: data.id, visibility };
     },
     async resolveTree(page: PageContext, repository: RepositoryMetadata, signal) {
       if (page.owner.toLowerCase() !== repository.owner.toLowerCase() || page.repo.toLowerCase() !== repository.repo.toLowerCase()) throw new ApiError('invalid', msg('Repository context changed.'));
-      const data = await request(repoPath(page.owner, page.repo) + '/git/commits/' + checkedSha(page.commitSha), signal);
+      const data = await measureAsync('api.commit.request', 0, () => request(repoPath(page.owner, page.repo) + '/git/commits/' + checkedSha(page.commitSha), signal));
       const tree = data.tree;
       if (data.sha !== page.commitSha || !tree || typeof tree !== 'object' || !('sha' in tree) || typeof tree.sha !== 'string') throw new ApiError('invalid', msg('GitHub returned a different commit or no root tree.'));
       return { ...page, ...repository, rootTreeSha: checkedSha(tree.sha) };
     },
     async getTree(context, sha, recursive, signal) {
-      const data = await request(repoPath(context.owner, context.repo) + '/git/trees/' + checkedSha(sha) + (recursive ? '?recursive=1' : ''), signal);
-      const response = parseTreeResponse(data, sha);
+      const data = await measureAsync('api.tree.request', 0, () => request(repoPath(context.owner, context.repo) + '/git/trees/' + checkedSha(sha) + (recursive ? '?recursive=1' : ''), signal));
+      const response = measureSync('api.tree.validate', Array.isArray(data.tree) ? data.tree.length : 0, () => parseTreeResponse(data, sha));
       if (!response) throw new ApiError('invalid', msg('GitHub returned invalid tree metadata.'));
       return response;
     },

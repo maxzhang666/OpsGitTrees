@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { fileUrl, readPage } from '../src/page';
+import { describe, expect, it, vi } from 'vitest';
+import { fileUrl, readInitialPage, readPage } from '../src/page';
 import type { PageContext } from '../src/types';
 
 const commit = '502a981024b79219b447ed5f376a529df50118e3';
@@ -36,5 +36,39 @@ describe('GitHub page context', () => {
     doc.head.innerHTML = '<meta name="octolytics-dimension-repository_nwo" content="example/repo">';
     doc.body.innerHTML = '<h3>This repository is empty.</h3>';
     expect(readPage(doc, new URL('https://github.com/example/repo'))).toEqual({ kind: 'empty', owner: 'example', repo: 'repo' });
+  });
+  it.each([
+    ['https://github.com/example/repo', '/', 'main', 'root'],
+    ['https://github.com/example/repo/tree/feature/a/src', 'src', 'feature/a', 'tree'],
+    ['https://github.com/example/repo/blob/feature/a/src/a.ts', 'src/a.ts', 'feature/a', 'blob'],
+    ['https://github.com/example/repo/blob/feature/a/a%22%7B.ts', 'a"{.ts', 'feature/a', 'blob'],
+  ])('reads literal TanStack route fields without executing hydration: %s', (href, path, ref, view) => {
+    const doc = document.implementation.createHTMLDocument();
+    const script = doc.createElement('script'); script.setAttribute('data-tsr-stream-part', '');
+    const refInfo = 'refInfo:$R[3]={name:' + JSON.stringify(ref) + ',refType:"branch",currentOid:"' + commit + '"}';
+    const route = view === 'blob' ? 'codeLineWrapEnabled:!1,' + refInfo + ',path:' + JSON.stringify(path) : 'path:' + JSON.stringify(path) + ',' + refInfo;
+    script.textContent = '$_TSR.router=($R=>$R[0]={repo:$R[1]={id:1,ownerLogin:"example",name:"repo",public:!0,private:!1},payload:$R[2]={' + route + '}})($R["tsr"]);';
+    doc.body.append(script);
+    expect(readPage(doc, new URL(href))).toEqual({ kind: 'code', publicRepoId: 1, context: { owner: 'example', repo: 'repo', path: path === '/' ? '' : path, refName: ref, refKind: 'branch', commitSha: commit, view } });
+    expect(readPage(doc, new URL('https://github.com/other/repo')).kind).toBe('unresolved');
+  });
+  it('captures streamed route data even when its script removes itself before the observer runs', async () => {
+    const doc = fixture('/'); doc.body.replaceChildren();
+    vi.spyOn(doc, 'readyState', 'get').mockReturnValue('loading');
+    const pending = readInitialPage(doc, new URL('https://github.com/example/repo'));
+    const script = doc.createElement('script'); script.setAttribute('data-tsr-stream-part', '');
+    script.textContent = '$_TSR.router=($R=>$R[0]={repo:$R[1]={id:1,ownerLogin:"example",name:"repo",public:!0,private:!1},payload:$R[2]={path:"/",refInfo:$R[3]={name:"main",refType:"branch",currentOid:"' + commit + '"}}})($R["tsr"]);';
+    doc.body.append(script); script.remove();
+    await Promise.resolve(); doc.dispatchEvent(new Event('DOMContentLoaded'));
+    expect(await pending).toMatchObject({ kind: 'code', publicRepoId: 1, context: { refName: 'main', commitSha: commit } });
+  });
+  it('ignores executable or stale stream fields rather than guessing a version', () => {
+    const doc = document.implementation.createHTMLDocument();
+    const script = doc.createElement('script'); script.setAttribute('data-tsr-stream-part', '');
+    script.textContent = '$_TSR.router=($R=>$R[0]={repo:$R[1]={id:1,ownerLogin:"example",name:"repo",public:!0,private:!1},payload:$R[2]={path:"src/a.ts",refInfo:$R[3]={name:"other",refType:"branch",currentOid:"' + commit + '"}}})($R["tsr"]);';
+    doc.body.append(script);
+    expect(readPage(doc, new URL('https://github.com/example/repo/blob/main/src/a.ts')).kind).toBe('unresolved');
+    script.textContent = script.textContent.replace('name:"other"', 'name:(()=>"main")()');
+    expect(readPage(doc, new URL('https://github.com/example/repo/blob/main/src/a.ts')).kind).toBe('unresolved');
   });
 });

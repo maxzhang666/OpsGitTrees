@@ -1,8 +1,9 @@
 import { isAbortError, isAuthScopeCurrent } from './credentials';
 import { ApiError } from './github';
 import { msg, type Text } from './i18n';
-import { readTreeBlock, StorageLimitError, writeTreeBlock } from './storage';
+import { readTreeBlock, writeTreeBlock } from './storage/repository-store';
 import { TreeIndex } from './tree-index';
+import { countPerformance, measureAsync, measureSync } from './performance-diagnostics';
 import type { AuthScope, GitHubClient, IndexView, RepoContext, TreeCacheValue, TreeResponse } from './types';
 
 interface Task { sha: string; prefix: string; recursive: boolean }
@@ -31,12 +32,16 @@ export function startPreload(context: RepoContext, scope: AuthScope, client: Git
     for (const key of responses.keys()) releaseResponse(key);
   };
   const incompleteReason = msg('GitHub truncated a non-recursive directory listing. Results remain incomplete; this API cannot enumerate all entries.');
-  const emit = () => { if (!signal.aborted) onChange({ ...index.view(state, halted ? 0 : queue.length + missing.length + active, reason || (terminalIncomplete ? incompleteReason : storageReason)), canResume, resumeAt }); };
+  const emit = () => {
+    if (signal.aborted) return;
+    const view = index.view(state, halted ? 0 : queue.length + missing.length + active, reason || (terminalIncomplete ? incompleteReason : storageReason));
+    measureSync('preload.publish', view.entries.size, () => onChange({ ...view, canResume, resumeAt }));
+  };
   const keyOf = (task: Task) => task.sha + ':' + task.recursive;
   const priority = (task: Task) => !task.prefix || context.path === task.prefix || context.path.startsWith(task.prefix + '/') ? 0 : visible.has(task.prefix) ? 1 : 2;
   function halt(message: Text): void {
     halted = true; clearTimeout(timer); queue.length = 0; missing.length = 0; responses.clear();
-    if (context.visibility !== 'public') { index.entries.clear(); index.children.clear(); }
+    if (context.visibility !== 'public') index.clear();
     state = 'failed'; reason = message; canResume = false; resumeAt = undefined; emit();
   }
   function current(): boolean {
@@ -48,10 +53,10 @@ export function startPreload(context: RepoContext, scope: AuthScope, client: Git
   }
   function storageFailure(error: unknown): void {
     if (isAbortError(error)) halt(msg('Authorization changed; private index cleared.'));
-    else storageReason = error instanceof StorageLimitError ? error.detail : msg('Persistent cache unavailable; index remains usable in memory.');
+    else storageReason = msg('Persistent cache unavailable; index remains usable in memory.');
   }
   async function readCached(task: Task): Promise<TreeCacheValue | null> {
-    try { return await readTreeBlock(context, scope, task.sha, task.recursive); }
+    try { return await measureAsync('cache.block.read', 0, () => readTreeBlock(context, scope, task.sha, task.recursive)); }
     catch (error) { if (current()) storageFailure(error); return null; }
   }
   function pause(message: Text, nextState: 'paused' | 'failed', retry: boolean, at?: number): void {
@@ -102,13 +107,19 @@ export function startPreload(context: RepoContext, scope: AuthScope, client: Git
       if (!network) {
         const cached = await readCached(task);
         if (!current()) return;
-        if (cached?.kind === 'response') data = cached.response;
-        else if (task.recursive) {
-          const enumeration = { ...task, recursive: false };
-          const direct = await readCached(enumeration);
-          if (!current()) return;
-          if (direct?.kind === 'response') { task = enumeration; data = direct.response; }
-          else if (cached?.kind === 'split') task = enumeration;
+        if (cached?.kind === 'response') { data = cached.response; countPerformance('cache.block.hit'); }
+        else {
+          countPerformance('cache.block.miss');
+          if (task.recursive) {
+            const enumeration = { ...task, recursive: false };
+            const direct = await readCached(enumeration);
+            if (!current()) return;
+            if (direct?.kind === 'response') { countPerformance('cache.block.hit'); task = enumeration; data = direct.response; }
+            else {
+              countPerformance('cache.block.miss');
+              if (cached?.kind === 'split') { countPerformance('cache.block.split'); task = enumeration; }
+            }
+          }
         }
         if (!data) { missing.push(task); return; }
       } else {
@@ -116,7 +127,7 @@ export function startPreload(context: RepoContext, scope: AuthScope, client: Git
         let slot = responses.get(key);
         if (!slot) {
           batchRequests++; publish = true;
-          const created: ResponseSlot = { promise: client.getTree(context, task.sha, task.recursive, signal), settled: false };
+          const created: ResponseSlot = { promise: measureAsync('api.tree.wait', 0, () => client.getTree(context, task.sha, task.recursive, signal)), settled: false };
           responses.set(key, created); slot = created;
           created.promise.then(() => {
             created.settled = true;
@@ -138,7 +149,7 @@ export function startPreload(context: RepoContext, scope: AuthScope, client: Git
       if (!stopped) state = 'partial';
       emit(); schedule();
       if (publish && current()) {
-        try { await writeTreeBlock(context, scope, task.sha, task.recursive, data); }
+        try { await measureAsync('cache.block.write', data.tree.length, () => writeTreeBlock(context, scope, task.sha, task.recursive, data)); }
         catch (error) { if (current()) storageFailure(error); }
       }
     } catch (error) {

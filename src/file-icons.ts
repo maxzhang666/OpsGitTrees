@@ -2,6 +2,7 @@ import { GM } from '$';
 import manifest from './file-icon-themes/manifest.json';
 import { svgIcon } from './icons';
 import type { FileIconTheme, TreeEntry } from './types';
+import { countPerformance, measureAsync, measureSync } from './performance-diagnostics';
 
 interface Associations {
   file: string;
@@ -21,25 +22,26 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 
 async function verifiedTheme(text: unknown, theme: ThemeName): Promise<Theme | undefined> {
   if (typeof text !== 'string' || text.length > manifest.themes[theme].bytes) return;
-  const bytes = new TextEncoder().encode(text), expected = manifest.themes[theme];
+  const bytes = measureSync('icons.theme.encode', text.length, () => new TextEncoder().encode(text)), expected = manifest.themes[theme];
   if (bytes.length !== expected.bytes) return;
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = await measureAsync('icons.theme.digest', bytes.length, () => crypto.subtle.digest('SHA-256', bytes));
   const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   if (hash !== expected.sha256) return;
-  return JSON.parse(text) as Theme;
+  return measureSync('icons.theme.parse', text.length, () => JSON.parse(text) as Theme);
 }
 
 async function readTheme(theme: ThemeName): Promise<boolean> {
   const key = 'ogt:icons:v1:' + theme, expected = manifest.themes[theme];
   try {
-    const cached = await GM.getValue<{ sha256?: unknown; text?: unknown } | null>(key, null);
+    const cached = await measureAsync('icons.theme.cache.get', 0, () => GM.getValue<{ sha256?: unknown; text?: unknown } | null>(key, null));
     if (cached?.sha256 === expected.sha256) {
       const data = await verifiedTheme(cached.text, theme);
-      if (data) { themes[theme] = data; return true; }
+      if (data) { countPerformance('icons.theme.cache.hit'); themes[theme] = data; return true; }
     }
   } catch { /* Cache access is optional; the selected theme can still be downloaded. */ }
+  countPerformance('icons.theme.cache.miss');
   const url = 'https://cdn.jsdelivr.net/gh/maxzhang666/OpsGitTrees@' + manifest.revision + '/src/file-icon-themes/' + theme + '.json';
-  const response = await GM.xmlHttpRequest({ method: 'GET', url, headers: { Accept: 'application/json' }, responseType: 'text', anonymous: true, redirect: 'error', timeout: 15000 });
+  const response = await measureAsync('icons.theme.download', 0, () => GM.xmlHttpRequest({ method: 'GET', url, headers: { Accept: 'application/json' }, responseType: 'text', anonymous: true, redirect: 'error', timeout: 15000 }));
   if (response.status < 200 || response.status >= 300 || response.finalUrl !== url) return false;
   const data = await verifiedTheme(response.responseText, theme);
   if (!data) return false;

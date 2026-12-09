@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name               OpsGitTrees
 // @namespace          OpsGitTrees
-// @version            0.1.5
+// @version            0.1.6
 // @author             maxzhang666
 // @description        Lightweight GitHub repository tree and path navigation
 // @description:zh-CN  轻量的 GitHub 仓库文件树与路径导航
@@ -23,9 +23,10 @@
 // @grant              GM.xmlHttpRequest
 // @grant              GM_getValue
 // @grant              GM_info
+// @grant              GM_log
 // @grant              GM_setValue
 // @inject-into        content
-// @run-at             document-idle
+// @run-at             document-start
 // @noframes
 // ==/UserScript==
 
@@ -34,6 +35,7 @@
 	var _GM = (() => typeof GM != "undefined" ? GM : void 0)();
 	var _GM_getValue = (() => typeof GM_getValue != "undefined" ? GM_getValue : void 0)();
 	var _GM_info = (() => typeof GM_info != "undefined" ? GM_info : void 0)();
+	var _GM_log = (() => typeof GM_log != "undefined" ? GM_log : void 0)();
 	var _GM_setValue = (() => typeof GM_setValue != "undefined" ? GM_setValue : void 0)();
 	var zhCN = {
 		"Keyboard shortcuts": "键盘快捷键",
@@ -167,6 +169,14 @@
 		"GitHub page context is not recognized. No branch or commit was guessed.": "无法识别 GitHub 页面上下文，未猜测分支或提交。",
 		"Configure a fine-grained read-only PAT in Settings → API authentication to read this repository.": "请在“设置 → API 认证”中配置细粒度只读 PAT，以读取此仓库。",
 		"Persistent cache unavailable; index remains usable in memory.": "持久化缓存不可用，仍可使用内存中的索引。",
+		"Repository directory cache": "仓库目录缓存",
+		"Clear directory cache": "清理目录缓存",
+		"All repositories. Keeps the current tree, reading positions, settings, Token and icon themes.": "清理所有仓库的目录缓存；保留当前文件树、阅读位置、设置、Token 和图标主题。",
+		"Counting cached records…": "正在统计缓存记录…",
+		"{count} cached records": "{count} 条缓存记录",
+		"Clearing directory cache…": "正在清理目录缓存…",
+		"Directory cache cleared.": "目录缓存已清理。",
+		"Could not count directory cache. Check manager storage.": "无法统计目录缓存，请检查脚本管理器的存储。",
 		"Current GitHub context is unresolved. Reload the page and try again.": "尚未识别当前 GitHub 上下文，请刷新页面后重试。",
 		"Checking identity and repository access…": "正在检查身份和仓库访问权限…",
 		"Repository metadata access verified. Empty repository: Contents permission was not exercised.": "已验证仓库元数据访问权限。仓库为空，未检验 Contents 权限。",
@@ -175,8 +185,7 @@
 		"Cache cleanup failed. Check manager storage.": "缓存清理失败，请检查脚本管理器的存储。",
 		"Could not start. Check userscript manager permissions and storage.": "启动失败，请检查脚本管理器的权限和存储。",
 		"OpsGitTrees: Manage Token…": "OpsGitTrees：管理 Token…",
-		"OpsGitTrees: Open file navigation": "OpsGitTrees：打开文件导航",
-		"Persistent-cache budget exceeded; loaded paths remain available in memory.": "已超出持久化缓存预算，已加载的路径仍可在内存中使用。"
+		"OpsGitTrees: Open file navigation": "OpsGitTrees：打开文件导航"
 	};
 	var preference = "auto";
 	var listeners = new Set();
@@ -244,6 +253,87 @@
 	window.addEventListener("languagechange", () => {
 		if (preference === "auto") setLanguage("auto");
 	});
+	var enabled = new URL(location.href).searchParams.get("opsgittrees_perf") === "1";
+	var timings = new Map();
+	var counts = new Map();
+	var lastFlush = performance.now();
+	function performanceDiagnosticsEnabled() {
+		return enabled;
+	}
+	function countPerformance(name, amount = 1) {
+		if (!enabled || !amount) return;
+		counts.set(name, (counts.get(name) || 0) + amount);
+	}
+	function recordPerformanceTiming(name, durationMs, units = 0) {
+		if (!enabled) return;
+		const timing = timings.get(name) || {
+			calls: 0,
+			totalMs: 0,
+			maxMs: 0,
+			units: 0
+		};
+		timing.calls++;
+		timing.totalMs += durationMs;
+		timing.maxMs = Math.max(timing.maxMs, durationMs);
+		timing.units += units;
+		timings.set(name, timing);
+	}
+	function measureSync(name, units, operation) {
+		if (!enabled) return operation();
+		const started = performance.now();
+		try {
+			return operation();
+		} finally {
+			recordPerformanceTiming(name, performance.now() - started, units);
+		}
+	}
+	function measureAsync(name, units, operation) {
+		if (!enabled) return operation();
+		const started = performance.now();
+		let pending;
+		try {
+			pending = operation();
+		} catch (error) {
+			recordPerformanceTiming(name, performance.now() - started, units);
+			throw error;
+		}
+		return pending.then((value) => {
+			recordPerformanceTiming(name, performance.now() - started, units);
+			return value;
+		}, (error) => {
+			recordPerformanceTiming(name, performance.now() - started, units);
+			throw error;
+		});
+	}
+	function flushPerformanceDiagnostics() {
+		if (!enabled || !timings.size && !counts.size) return;
+		const now = performance.now();
+		const rounded = (value) => Math.round(value * 100) / 100;
+		const report = {
+			intervalMs: rounded(now - lastFlush),
+			timings: Object.fromEntries([...timings].map(([name, timing]) => [name, {
+				calls: timing.calls,
+				totalMs: rounded(timing.totalMs),
+				maxMs: rounded(timing.maxMs),
+				units: timing.units
+			}])),
+			counts: Object.fromEntries(counts)
+		};
+		console.info("[OpsGitTrees perf]", report);
+		_GM_log("[OpsGitTrees perf] " + JSON.stringify(report));
+		timings.clear();
+		counts.clear();
+		lastFlush = now;
+	}
+	if (enabled) {
+		const interval = window.setInterval(flushPerformanceDiagnostics, 5e3);
+		const stop = window.setTimeout(() => window.clearInterval(interval), 6e4);
+		window.addEventListener("pagehide", () => {
+			window.clearInterval(interval);
+			window.clearTimeout(stop);
+			flushPerformanceDiagnostics();
+		}, { once: true });
+	}
 	var ApiError = class extends Error {
 		kind;
 		detail;
@@ -359,7 +449,7 @@
 				};
 			},
 			async getRepository(owner, repo, signal) {
-				const data = await request(repoPath(owner, repo), signal);
+				const data = await measureAsync("api.repository.request", 0, () => request(repoPath(owner, repo), signal));
 				const visibility = data.visibility;
 				if (typeof data.id !== "number" || visibility !== "public" && visibility !== "private" && visibility !== "internal") throw new ApiError("invalid", msg("GitHub returned invalid repository metadata."));
 				return {
@@ -371,7 +461,7 @@
 			},
 			async resolveTree(page, repository, signal) {
 				if (page.owner.toLowerCase() !== repository.owner.toLowerCase() || page.repo.toLowerCase() !== repository.repo.toLowerCase()) throw new ApiError("invalid", msg("Repository context changed."));
-				const data = await request(repoPath(page.owner, page.repo) + "/git/commits/" + checkedSha(page.commitSha), signal);
+				const data = await measureAsync("api.commit.request", 0, () => request(repoPath(page.owner, page.repo) + "/git/commits/" + checkedSha(page.commitSha), signal));
 				const tree = data.tree;
 				if (data.sha !== page.commitSha || !tree || typeof tree !== "object" || !("sha" in tree) || typeof tree.sha !== "string") throw new ApiError("invalid", msg("GitHub returned a different commit or no root tree."));
 				return {
@@ -381,7 +471,8 @@
 				};
 			},
 			async getTree(context, sha, recursive, signal) {
-				const response = parseTreeResponse(await request(repoPath(context.owner, context.repo) + "/git/trees/" + checkedSha(sha) + (recursive ? "?recursive=1" : ""), signal), sha);
+				const data = await measureAsync("api.tree.request", 0, () => request(repoPath(context.owner, context.repo) + "/git/trees/" + checkedSha(sha) + (recursive ? "?recursive=1" : ""), signal));
+				const response = measureSync("api.tree.validate", Array.isArray(data.tree) ? data.tree.length : 0, () => parseTreeResponse(data, sha));
 				if (!response) throw new ApiError("invalid", msg("GitHub returned invalid tree metadata."));
 				return response;
 			}
@@ -490,7 +581,816 @@
 			});
 		});
 	}
-	var embeddedSelector = "react-app[app-name=\"code-view\"] script[data-target=\"react-app.embeddedData\"]";
+	var prefix = "ogt:data:v1:";
+	var cachePrefix = "ogt:cache:v2:";
+	var objectSha = /^[0-9a-f]{40}$/i;
+	var cacheScope = (context, scope) => context.visibility === "public" ? "public" : scope.id;
+	var viewKey = (context, scope) => prefix + JSON.stringify([
+		"view",
+		context.repoId,
+		context.refKind,
+		context.refName,
+		cacheScope(context, scope)
+	]);
+	var commitKey = (context, scope) => cachePrefix + JSON.stringify([
+		"commit",
+		context.repoId,
+		context.commitSha,
+		cacheScope(context, scope)
+	]);
+	var blockKey = (context, scope, sha, recursive) => cachePrefix + JSON.stringify([
+		"tree",
+		context.repoId,
+		sha,
+		recursive,
+		cacheScope(context, scope)
+	]);
+	function validTreeView(value) {
+		if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+		const view = value;
+		return Array.isArray(view.expanded) && view.expanded.every((path) => typeof path === "string") && typeof view.scrollTop === "number" && Number.isFinite(view.scrollTop) && view.scrollTop >= 0 && (view.anchorPath === null || typeof view.anchorPath === "string") && typeof view.anchorOffset === "number" && Number.isFinite(view.anchorOffset) && view.anchorOffset >= 0;
+	}
+	function validViewState(value) {
+		if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+		const view = value;
+		if (!validTreeView(view.browsing)) return false;
+		if (view.search === null) return true;
+		if (!view.search || typeof view.search !== "object" || Array.isArray(view.search)) return false;
+		return typeof view.search.query === "string" && validTreeView(view.search.view) && Array.isArray(view.search.collapsed) && view.search.collapsed.every((path) => typeof path === "string");
+	}
+	function parseLegacy(key, value) {
+		if (typeof value !== "string") return null;
+		try {
+			const record = JSON.parse(value);
+			const identity = JSON.parse(key.slice(12));
+			if (!record || record.schema !== 1 || !Array.isArray(identity) || !Number.isSafeInteger(identity[1]) || identity[1] <= 0 || typeof record.scope !== "string" || !record.scope || record.private !== (record.scope !== "public") || !Number.isFinite(record.usedAt) || record.usedAt < 0 || identity.at(-1) !== record.scope) return null;
+			if (identity[0] === "tree" && identity.length === 4 && typeof identity[2] === "string" && objectSha.test(identity[2]) && Array.isArray(record.entries) && !("view" in record) && parseTreeResponse({
+				sha: identity[2],
+				truncated: false,
+				tree: record.entries
+			}, identity[2]) && record.entries.every((entry) => typeof entry.name === "string" && typeof entry.mode === "string")) return record;
+			if (identity[0] === "view" && identity.length === 5 && [
+				"branch",
+				"tag",
+				"commit"
+			].includes(identity[2]) && typeof identity[3] === "string" && identity[3] && validViewState(record.view) && !("entries" in record)) return record;
+			return null;
+		} catch {
+			return null;
+		}
+	}
+	function parseCache(key, value) {
+		if (!key.startsWith("ogt:cache:v2:") || typeof value !== "string") return null;
+		try {
+			const record = JSON.parse(value);
+			const identity = JSON.parse(key.slice(13));
+			if (!record || !Array.isArray(identity) || record.schema !== 2 || typeof record.repoId !== "number" || !Number.isSafeInteger(record.repoId) || record.repoId <= 0 || typeof record.scope !== "string" || !record.scope || typeof record.private !== "boolean" || record.private !== (record.scope !== "public") || typeof record.usedAt !== "number" || !Number.isFinite(record.usedAt) || record.usedAt < 0 || typeof record.treeSha !== "string" || !objectSha.test(record.treeSha) || identity[1] !== record.repoId) return null;
+			if (record.kind === "commit") {
+				if (identity.length !== 4 || identity[0] !== "commit" || identity[2] !== record.commitSha || identity[3] !== record.scope || typeof record.commitSha !== "string" || !objectSha.test(record.commitSha)) return null;
+				return record;
+			}
+			if (identity.length !== 5 || identity[0] !== "tree" || identity[2] !== record.treeSha || identity[3] !== record.recursive || identity[4] !== record.scope || typeof record.recursive !== "boolean") return null;
+			if (record.kind === "split") return record.recursive && !("response" in record) ? record : null;
+			if (record.kind !== "response") return null;
+			const response = parseTreeResponse(record.response, record.treeSha);
+			if (!response) return null;
+			record.response = response;
+			return record;
+		} catch {
+			return null;
+		}
+	}
+	var storageLock = "opsgittrees:storage";
+	function keyIdentity(key, keyPrefix) {
+		if (!key.startsWith(keyPrefix)) return null;
+		try {
+			const identity = JSON.parse(key.slice(keyPrefix.length));
+			return Array.isArray(identity) ? identity : null;
+		} catch {
+			return null;
+		}
+	}
+	function validRepoId(value) {
+		return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+	}
+	function legacyScopeForKey(key, kind) {
+		const identity = keyIdentity(key, prefix);
+		if (!identity || identity[0] !== kind || !validRepoId(identity[1])) return null;
+		if (kind === "tree") return identity.length === 4 && typeof identity[2] === "string" && objectSha.test(identity[2]) && typeof identity[3] === "string" && identity[3] ? identity[3] : null;
+		const refKind = identity[2];
+		return identity.length === 5 && (refKind === "branch" || refKind === "tag" || refKind === "commit") && typeof identity[3] === "string" && identity[3] !== "" && typeof identity[4] === "string" && identity[4] ? identity[4] : null;
+	}
+	function cacheScopeForKey(key) {
+		const identity = keyIdentity(key, cachePrefix);
+		if (!identity || !validRepoId(identity[1])) return null;
+		if (identity.length === 4 && identity[0] === "commit" && typeof identity[2] === "string" && objectSha.test(identity[2]) && typeof identity[3] === "string" && identity[3]) return identity[3];
+		if (identity.length === 5 && identity[0] === "tree" && typeof identity[2] === "string" && objectSha.test(identity[2]) && typeof identity[3] === "boolean" && typeof identity[4] === "string" && identity[4]) return identity[4];
+		return null;
+	}
+	function stalePrivateScopeForKey(key) {
+		const scope = key.startsWith("ogt:cache:v2:") ? cacheScopeForKey(key) : legacyScopeForKey(key, "tree") ?? legacyScopeForKey(key, "view");
+		return scope && scope !== "public" ? scope : null;
+	}
+	async function allowed(context, scope) {
+		if (context.visibility === "public") return true;
+		const now = await readAuthScope();
+		return scope.authenticated && now.authenticated && now.id === scope.id && isAuthScopeCurrent(scope);
+	}
+	async function readCacheRecord(key, context, scope) {
+		if (!await allowed(context, scope)) return null;
+		const raw = await measureAsync("cache.block.get", 0, () => _GM.getValue(key));
+		if (typeof raw === "string") countPerformance("cache.block.readChars", raw.length);
+		const record = measureSync("cache.block.validate", typeof raw === "string" ? raw.length : 0, () => parseCache(key, raw));
+		if (!record || record.scope !== cacheScope(context, scope) || record.private !== (context.visibility !== "public") || !await allowed(context, scope)) return null;
+		return record;
+	}
+	async function deleteUnchanged(key, raw, scope) {
+		return withAuthLock(async () => {
+			if (!isAuthScopeCurrent(scope)) return false;
+			const current = await _GM.getValue(key);
+			if (!isAuthScopeCurrent(scope) || current !== raw) return false;
+			await _GM.deleteValue(key);
+			return true;
+		});
+	}
+	async function readRecord(key, context, scope) {
+		if (!await allowed(context, scope)) return null;
+		const raw = await measureAsync("cache.view.get", 0, () => _GM.getValue(key));
+		const record = measureSync("cache.view.validate", typeof raw === "string" ? raw.length : 0, () => parseLegacy(key, raw));
+		if (!record || record.scope !== cacheScope(context, scope) || record.private !== (context.visibility !== "public") || !await allowed(context, scope)) return null;
+		return record;
+	}
+	async function finishWrite(key, serialized, context, scope) {
+		if (!await allowed(context, scope) || !await allowed(context, scope)) {
+			await deleteUnchanged(key, serialized, await readAuthScope());
+			throw new DOMException("Authorization changed", "AbortError");
+		}
+	}
+	async function countDirectoryCache() {
+		const keys = await measureAsync("cache.directory_count.list", 0, () => _GM.listValues());
+		let count = 0;
+		for (const key of keys) if (key.startsWith("ogt:cache:v2:") || legacyScopeForKey(key, "tree") !== null) count++;
+		return count;
+	}
+	async function clearDirectoryCache() {
+		await measureAsync("cache.directory_clear.locked", 0, () => withStorageLock(async () => {
+			const keys = await measureAsync("cache.directory_clear.list", 0, () => _GM.listValues());
+			for (const key of keys) if (key.startsWith("ogt:cache:v2:") || legacyScopeForKey(key, "tree") !== null) await _GM.deleteValue(key);
+		}));
+	}
+	async function purgePrivateData() {
+		await measureAsync("cache.private_cleanup.locked", 0, () => withStorageLock(async () => {
+			const scope = await readAuthScope();
+			const keys = await measureAsync("cache.private_cleanup.list", 0, () => _GM.listValues());
+			for (const key of keys) {
+				if (!isAuthScopeCurrent(scope)) return;
+				const staleScope = stalePrivateScopeForKey(key);
+				if (staleScope === null || staleScope === scope.id) continue;
+				const raw = await measureAsync("cache.private_cleanup.get", 0, () => _GM.getValue(key));
+				if (!isAuthScopeCurrent(scope)) return;
+				await deleteUnchanged(key, raw, scope);
+			}
+		}));
+	}
+	function withStorageLock(operation) {
+		if (!performanceDiagnosticsEnabled()) return navigator.locks.request(storageLock, operation);
+		const waiting = performance.now();
+		return navigator.locks.request(storageLock, async () => {
+			recordPerformanceTiming("storage.lock.wait", performance.now() - waiting);
+			return operation();
+		});
+	}
+	async function writeRecord(key, context, scope, record) {
+		const units = record.schema === 2 && record.kind === "response" ? record.response.tree.length : 0;
+		await measureAsync("cache.write.total", units, () => withStorageLock(async () => {
+			if (!await allowed(context, scope)) throw new DOMException("Authorization changed", "AbortError");
+			const serialized = measureSync("cache.write.serialize", units, () => JSON.stringify(record));
+			if (record.schema === 2 && record.kind === "response") {
+				const raw = await measureAsync("cache.write.previous_get", 0, () => _GM.getValue(key));
+				const previous = measureSync("cache.write.previous_validate", typeof raw === "string" ? raw.length : 0, () => parseCache(key, raw));
+				if (!await allowed(context, scope)) throw new DOMException("Authorization changed", "AbortError");
+				if (record.response.truncated && (previous?.kind === "split" || previous?.kind === "response" && !previous.response.truncated)) {
+					await finishWrite(key, raw, context, scope);
+					return;
+				}
+			}
+			await measureAsync("cache.write.set", serialized.length, () => _GM.setValue(key, serialized));
+			await finishWrite(key, serialized, context, scope);
+		}));
+	}
+	async function readCommitTree(context, scope) {
+		const record = await readCacheRecord(commitKey(context, scope), context, scope);
+		return record?.kind === "commit" ? record.treeSha : null;
+	}
+	async function writeCommitTree(context, scope) {
+		if (!Number.isSafeInteger(context.repoId) || context.repoId <= 0 || !objectSha.test(context.commitSha) || !objectSha.test(context.rootTreeSha)) throw new TypeError("Invalid commit cache identity");
+		await writeRecord(commitKey(context, scope), context, scope, {
+			schema: 2,
+			kind: "commit",
+			repoId: context.repoId,
+			scope: cacheScope(context, scope),
+			private: context.visibility !== "public",
+			usedAt: Date.now(),
+			commitSha: context.commitSha,
+			treeSha: context.rootTreeSha
+		});
+	}
+	async function readTreeBlock(context, scope, sha, recursive) {
+		const record = await readCacheRecord(blockKey(context, scope, sha, recursive), context, scope);
+		return record?.kind === "response" ? {
+			kind: "response",
+			response: record.response
+		} : record?.kind === "split" ? { kind: "split" } : null;
+	}
+	async function writeTreeBlock(context, scope, sha, recursive, response) {
+		const validated = parseTreeResponse(response, sha);
+		if (!validated || !Number.isSafeInteger(context.repoId) || context.repoId <= 0 || typeof recursive !== "boolean") throw new TypeError("Invalid tree cache response");
+		await writeRecord(blockKey(context, scope, sha, recursive), context, scope, {
+			schema: 2,
+			kind: "response",
+			repoId: context.repoId,
+			scope: cacheScope(context, scope),
+			private: context.visibility !== "public",
+			usedAt: Date.now(),
+			treeSha: sha,
+			recursive,
+			response: validated
+		});
+	}
+	async function readView(context, scope) {
+		return (await readRecord(viewKey(context, scope), context, scope))?.view || null;
+	}
+	async function writeView(context, scope, view) {
+		if (context.visibility !== "public" && (!scope.authenticated || !isAuthScopeCurrent(scope))) throw new DOMException("Authorization changed", "AbortError");
+		const key = viewKey(context, scope);
+		const serialized = measureSync("cache.view.serialize", 0, () => JSON.stringify({
+			schema: 1,
+			scope: cacheScope(context, scope),
+			private: context.visibility !== "public",
+			usedAt: Date.now(),
+			view
+		}));
+		_GM_setValue(key, serialized);
+		await measureAsync("cache.view.write", serialized.length, () => withStorageLock(() => finishWrite(key, serialized, context, scope)));
+	}
+	function parentPath(path) {
+		const slash = path.lastIndexOf("/");
+		return slash < 0 ? "" : path.slice(0, slash);
+	}
+	function ancestors(path) {
+		const result = [];
+		for (let parent = parentPath(path); parent; parent = parentPath(parent)) result.push(parent);
+		return result;
+	}
+	var TreeIndex = class {
+		entries = new Map();
+		children = new Map([["", []]]);
+		dirty = new Set();
+		clear() {
+			this.entries.clear();
+			this.children.clear();
+			this.dirty.clear();
+		}
+		add(entries, prefix = "") {
+			measureSync("tree.index.add", entries.length, () => {
+				for (const entry of entries) {
+					const path = prefix ? prefix + "/" + entry.path : entry.path;
+					for (const ancestor of ancestors(path).reverse()) if (!this.entries.has(ancestor)) this.insert({
+						path: ancestor,
+						name: ancestor.slice(ancestor.lastIndexOf("/") + 1),
+						sha: "",
+						mode: "040000",
+						type: "tree"
+					});
+					this.insert({
+						...entry,
+						path,
+						name: path.slice(path.lastIndexOf("/") + 1)
+					});
+				}
+			});
+		}
+		insert(entry) {
+			const old = this.entries.get(entry.path);
+			this.entries.set(entry.path, entry);
+			if (entry.type === "tree" && !this.children.has(entry.path)) this.children.set(entry.path, []);
+			const parent = parentPath(entry.path);
+			if (!this.children.has(parent)) this.children.set(parent, []);
+			if (!old) this.children.get(parent).push(entry.path);
+			this.dirty.add(parent);
+		}
+		view(state, pending = 0, reason) {
+			return measureSync("tree.index.view", this.dirty.size, () => {
+				for (const parent of this.dirty) this.children.get(parent)?.sort((a, b) => {
+					const left = this.entries.get(a), right = this.entries.get(b);
+					if (left.type === "tree" !== (right.type === "tree")) return left.type === "tree" ? -1 : 1;
+					return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+				});
+				this.dirty.clear();
+				return {
+					entries: this.entries,
+					children: this.children,
+					state,
+					pending,
+					reason
+				};
+			});
+		}
+	};
+	var emptyTreeSha = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+	function startPreload(context, scope, client, onChange, signal) {
+		const index = new TreeIndex();
+		const queue = context.rootTreeSha === emptyTreeSha ? [] : [{
+			sha: context.rootTreeSha,
+			prefix: "",
+			recursive: true
+		}];
+		const missing = [];
+		const responses = new Map();
+		const activeKeys = new Map();
+		let visible = new Set();
+		let active = 0, batchRequests = 0, timer;
+		let stopped = false, halted = false, terminalIncomplete = false;
+		let state = "loading";
+		let reason, storageReason;
+		let canResume = false;
+		let resumeAt;
+		const hasPendingKey = (key) => queue.some((task) => keyOf(task) === key) || missing.some((task) => keyOf(task) === key);
+		const releaseResponse = (key) => {
+			if (!responses.get(key)?.settled) return;
+			if (!(activeKeys.get(key) || 0) && !hasPendingKey(key)) responses.delete(key);
+		};
+		const dropSettledResponses = () => {
+			for (const key of responses.keys()) releaseResponse(key);
+		};
+		const incompleteReason = msg("GitHub truncated a non-recursive directory listing. Results remain incomplete; this API cannot enumerate all entries.");
+		const emit = () => {
+			if (signal.aborted) return;
+			const view = index.view(state, halted ? 0 : queue.length + missing.length + active, reason || (terminalIncomplete ? incompleteReason : storageReason));
+			measureSync("preload.publish", view.entries.size, () => onChange({
+				...view,
+				canResume,
+				resumeAt
+			}));
+		};
+		const keyOf = (task) => task.sha + ":" + task.recursive;
+		const priority = (task) => !task.prefix || context.path === task.prefix || context.path.startsWith(task.prefix + "/") ? 0 : visible.has(task.prefix) ? 1 : 2;
+		function halt(message) {
+			halted = true;
+			clearTimeout(timer);
+			queue.length = 0;
+			missing.length = 0;
+			responses.clear();
+			if (context.visibility !== "public") index.clear();
+			state = "failed";
+			reason = message;
+			canResume = false;
+			resumeAt = void 0;
+			emit();
+		}
+		function current() {
+			if (signal.aborted || halted) return false;
+			if (context.visibility !== "public" && !isAuthScopeCurrent(scope)) {
+				halt(msg("Authorization changed; private index cleared."));
+				return false;
+			}
+			return true;
+		}
+		function storageFailure(error) {
+			if (isAbortError(error)) halt(msg("Authorization changed; private index cleared."));
+			else storageReason = msg("Persistent cache unavailable; index remains usable in memory.");
+		}
+		async function readCached(task) {
+			try {
+				return await measureAsync("cache.block.read", 0, () => readTreeBlock(context, scope, task.sha, task.recursive));
+			} catch (error) {
+				if (current()) storageFailure(error);
+				return null;
+			}
+		}
+		function pause(message, nextState, retry, at) {
+			stopped = true;
+			dropSettledResponses();
+			const barrier = Math.max(resumeAt || 0, at || 0, client.quota.blockedUntil || 0) || void 0;
+			if (retry && resumeAt && resumeAt > Date.now() && (!at || at < resumeAt)) {
+				resumeAt = barrier;
+				emit();
+				return;
+			}
+			state = nextState;
+			reason = message;
+			canResume = retry;
+			resumeAt = barrier;
+			emit();
+		}
+		function schedule() {
+			if (!current()) return;
+			const quota = client.quota;
+			if (quota.resumeAt && Date.now() >= quota.resumeAt) {
+				quota.remaining = null;
+				quota.resumeAt = null;
+			}
+			queue.sort((a, b) => priority(a) - priority(b));
+			missing.sort((a, b) => priority(a) - priority(b));
+			while (active < 2) {
+				let task = queue.shift();
+				const network = !task;
+				if (!task) {
+					const shared = missing.findIndex((candidate) => responses.has(keyOf(candidate)));
+					if (shared >= 0) task = missing.splice(shared, 1)[0];
+					else {
+						if (!missing.length || stopped) break;
+						if (quota.blockedUntil && quota.blockedUntil > Date.now()) {
+							pause(msg("GitHub rate limit remains active."), "paused", true, quota.blockedUntil);
+							break;
+						}
+						if (quota.remaining !== null && quota.remaining <= 5) {
+							pause(msg("GitHub request quota is low. Loaded paths remain usable; continue after the quota resets."), "paused", true, quota.resumeAt || void 0);
+							break;
+						}
+						if (batchRequests >= 40) break;
+						task = missing.shift();
+					}
+				}
+				if (!task || !current()) break;
+				active++;
+				run(task, network);
+			}
+			if (!queue.length && !missing.length && !active) {
+				state = terminalIncomplete ? "partial" : "complete";
+				canResume = false;
+				resumeAt = void 0;
+				responses.clear();
+				emit();
+			} else if (!active && missing.length && !stopped && batchRequests >= 40 && !timer) timer = setTimeout(() => {
+				timer = void 0;
+				batchRequests = 0;
+				schedule();
+			}, 0);
+		}
+		async function run(task, network) {
+			const runKey = keyOf(task);
+			activeKeys.set(runKey, (activeKeys.get(runKey) || 0) + 1);
+			let publish = false;
+			try {
+				let data;
+				if (!network) {
+					const cached = await readCached(task);
+					if (!current()) return;
+					if (cached?.kind === "response") {
+						data = cached.response;
+						countPerformance("cache.block.hit");
+					} else {
+						countPerformance("cache.block.miss");
+						if (task.recursive) {
+							const enumeration = {
+								...task,
+								recursive: false
+							};
+							const direct = await readCached(enumeration);
+							if (!current()) return;
+							if (direct?.kind === "response") {
+								countPerformance("cache.block.hit");
+								task = enumeration;
+								data = direct.response;
+							} else {
+								countPerformance("cache.block.miss");
+								if (cached?.kind === "split") {
+									countPerformance("cache.block.split");
+									task = enumeration;
+								}
+							}
+						}
+					}
+					if (!data) {
+						missing.push(task);
+						return;
+					}
+				} else {
+					const key = keyOf(task);
+					let slot = responses.get(key);
+					if (!slot) {
+						batchRequests++;
+						publish = true;
+						const created = {
+							promise: measureAsync("api.tree.wait", 0, () => client.getTree(context, task.sha, task.recursive, signal)),
+							settled: false
+						};
+						responses.set(key, created);
+						slot = created;
+						created.promise.then(() => {
+							created.settled = true;
+							if (responses.get(key) === created) releaseResponse(key);
+						}, () => {
+							created.settled = true;
+							if (responses.get(key) === created) responses.delete(key);
+						});
+					}
+					data = await slot.promise;
+					if (!current()) return;
+				}
+				index.add(data.tree, task.prefix);
+				if (task.recursive && data.truncated) queue.push({
+					...task,
+					recursive: false
+				});
+				else if (!task.recursive) {
+					if (data.truncated) terminalIncomplete = true;
+					for (const entry of data.tree) if (entry.type === "tree") queue.push({
+						sha: entry.sha,
+						prefix: task.prefix ? task.prefix + "/" + entry.path : entry.path,
+						recursive: true
+					});
+				}
+				if (!stopped) state = "partial";
+				emit();
+				schedule();
+				if (publish && current()) try {
+					await measureAsync("cache.block.write", data.tree.length, () => writeTreeBlock(context, scope, task.sha, task.recursive, data));
+				} catch (error) {
+					if (current()) storageFailure(error);
+				}
+			} catch (error) {
+				if (!current()) return;
+				if (isAbortError(error)) {
+					halt(msg("Authorization changed; private index cleared."));
+					return;
+				}
+				responses.delete(keyOf(task));
+				const failure = error instanceof ApiError ? error : new ApiError("network", msg("Directory request failed."));
+				const retry = failure.kind === "rate" || failure.kind === "network";
+				if (context.visibility !== "public" && !retry) {
+					halt(failure.detail);
+					return;
+				}
+				missing.unshift(task);
+				pause(failure.detail, failure.kind === "rate" ? "paused" : "failed", retry, failure.resumeAt || void 0);
+			} finally {
+				active--;
+				const remaining = (activeKeys.get(runKey) || 1) - 1;
+				if (remaining > 0) activeKeys.set(runKey, remaining);
+				else activeKeys.delete(runKey);
+				releaseResponse(runKey);
+				if (current()) {
+					emit();
+					schedule();
+				}
+			}
+		}
+		signal.addEventListener("abort", () => {
+			clearTimeout(timer);
+			queue.length = 0;
+			missing.length = 0;
+			responses.clear();
+		}, { once: true });
+		queueMicrotask(() => {
+			if (current()) {
+				emit();
+				schedule();
+			}
+		});
+		return {
+			resume() {
+				if (!current() || !stopped || !canResume || resumeAt && Date.now() < resumeAt) return;
+				if (client.quota.blockedUntil && client.quota.blockedUntil > Date.now()) return;
+				if (client.quota.remaining !== null && client.quota.remaining <= 5 && (!client.quota.resumeAt || Date.now() < client.quota.resumeAt)) return;
+				stopped = false;
+				state = "partial";
+				reason = void 0;
+				canResume = false;
+				resumeAt = void 0;
+				batchRequests = 0;
+				queue.push(...missing.splice(0));
+				schedule();
+			},
+			prioritize(paths) {
+				visible = new Set(paths);
+			}
+		};
+	}
+	var RepositorySession = class {
+		context;
+		scope;
+		client;
+		sidebar;
+		controller = new AbortController();
+		isCurrent;
+		canRender;
+		onComplete;
+		onPrivateFailure;
+		saveTimer;
+		frame = 0;
+		cacheWarning;
+		currentIndex;
+		preloadHandle;
+		stopped = false;
+		painted = false;
+		constructor(options) {
+			this.context = options.context;
+			this.scope = options.scope;
+			this.client = options.client;
+			this.sidebar = options.sidebar;
+			this.isCurrent = options.isCurrent;
+			this.canRender = options.canRender;
+			this.onComplete = options.onComplete;
+			this.onPrivateFailure = options.onPrivateFailure;
+			this.cacheWarning = options.cacheWarning;
+		}
+		get index() {
+			return this.currentIndex;
+		}
+		get preload() {
+			return this.preloadHandle;
+		}
+		matches(page) {
+			return this.context.owner === page.owner && this.context.repo === page.repo && this.context.refKind === page.refKind && this.context.refName === page.refName && this.context.commitSha === page.commitSha;
+		}
+		updatePage(page) {
+			Object.assign(this.context, page);
+		}
+		setCacheWarning(message) {
+			this.cacheWarning = message;
+		}
+		async start(cached) {
+			let saved = null;
+			try {
+				saved = await measureAsync("cache.view.read", 0, () => readView(this.context, this.scope));
+			} catch (error) {
+				if (!this.isCurrent() || isAbortError(error)) return;
+				this.cacheWarning = msg("Persistent cache unavailable; index remains usable in memory.");
+			}
+			if (!this.isCurrent() || this.controller.signal.aborted) return;
+			if (saved) this.sidebar.restoreView(saved);
+			this.sidebar.setCurrentPath(this.context.path);
+			if (this.context.visibility !== "public" && !this.controller.signal.aborted) {
+				if (!isAuthScopeCurrent(this.scope)) {
+					this.stop(false);
+					return;
+				}
+			}
+			if (cached) {
+				this.publish(this.display(cached));
+				this.onComplete(cached);
+				return;
+			}
+			const render = () => {
+				this.frame = 0;
+				if (!this.controller.signal.aborted && this.isCurrent() && this.currentIndex && this.canRender()) this.publish(this.currentIndex);
+			};
+			this.controller.signal.addEventListener("abort", () => cancelAnimationFrame(this.frame), { once: true });
+			this.preloadHandle = startPreload(this.context, this.scope, this.client, (view) => {
+				if (this.controller.signal.aborted || !this.isCurrent() || this.stopped) return;
+				this.currentIndex = this.display(view);
+				if (!this.frame) this.frame = requestAnimationFrame(render);
+				if (view.state === "complete") this.onComplete(view);
+				else if (view.state === "failed" && !view.canResume && this.context.visibility !== "public") {
+					this.controller.abort();
+					this.currentIndex = void 0;
+					this.onPrivateFailure();
+					this.sidebar.setIndex({
+						entries: new Map(),
+						children: new Map(),
+						state: "failed",
+						pending: 0,
+						reason: view.reason
+					});
+				}
+			}, this.controller.signal);
+		}
+		scheduleViewSave() {
+			clearTimeout(this.saveTimer);
+			this.saveTimer = setTimeout(() => this.saveView(), 300);
+		}
+		saveView() {
+			clearTimeout(this.saveTimer);
+			this.saveTimer = void 0;
+			if (this.stopped) return;
+			const view = this.sidebar.getView();
+			writeView(this.context, this.scope, view).catch((error) => {
+				if (!isAbortError(error) && this.isCurrent()) this.sidebar.setConnectionStatus(msg("Reading position could not be saved. Check manager storage."));
+			});
+		}
+		resume() {
+			this.preloadHandle?.resume();
+		}
+		prioritize(paths) {
+			this.preloadHandle?.prioritize(paths);
+		}
+		stop(save = true) {
+			if (save) this.saveView();
+			else {
+				clearTimeout(this.saveTimer);
+				this.saveTimer = void 0;
+			}
+			this.stopped = true;
+			this.controller.abort();
+			this.preloadHandle = void 0;
+		}
+		publish(view) {
+			this.currentIndex = view;
+			this.sidebar.setIndex(view);
+			if (!this.painted && view.entries.size) {
+				this.painted = true;
+				recordPerformanceTiming("application.firstTreeSinceNavigation", performance.now(), view.entries.size);
+			}
+		}
+		display(view) {
+			return view.reason || !this.cacheWarning ? view : {
+				...view,
+				reason: this.cacheWarning
+			};
+		}
+	};
+	var settingsKey = "ogt:settings:v1";
+	function normalizeSettings(value) {
+		return {
+			collapsed: typeof value?.collapsed === "boolean" ? value.collapsed : false,
+			width: typeof value?.width === "number" && Number.isFinite(value.width) ? Math.max(200, Math.min(480, value.width)) : 280,
+			shortcutsEnabled: value?.shortcutsEnabled !== false,
+			language: value?.language === "en" || value?.language === "zh-CN" ? value.language : "auto",
+			iconTheme: value?.iconTheme === "material" || value?.iconTheme === "atom" ? value.iconTheme : "default"
+		};
+	}
+	async function readSettings() {
+		return normalizeSettings(await _GM.getValue(settingsKey, {}));
+	}
+	async function writeSettings(changes) {
+		await navigator.locks.request("opsgittrees:settings", async () => {
+			await _GM.setValue(settingsKey, {
+				...await readSettings(),
+				...changes
+			});
+		});
+	}
+	function observeSettings(listener) {
+		let stopped = false;
+		const registration = Promise.resolve(_GM.addValueChangeListener(settingsKey, (_name, _old, value) => {
+			if (!stopped) listener(normalizeSettings(value));
+		}));
+		return () => {
+			stopped = true;
+			registration.then((id) => _GM.removeValueChangeListener(id));
+		};
+	}
+	async function createSettingsController(onChange, onError) {
+		let current = await readSettings();
+		const pendingSettings = {};
+		let writingSettings = false, stopped = false;
+		let settingsTimer;
+		function apply(next) {
+			current = next;
+			onChange(next);
+		}
+		function flush() {
+			clearTimeout(settingsTimer);
+			if (writingSettings || !Object.keys(pendingSettings).length) return;
+			const changes = { ...pendingSettings };
+			writingSettings = true;
+			writeSettings(changes).catch(() => {
+				if (!stopped) onError();
+			}).finally(() => {
+				for (const key of Object.keys(changes)) if (pendingSettings[key] === changes[key]) delete pendingSettings[key];
+				writingSettings = false;
+				flush();
+			});
+		}
+		const stopObserving = observeSettings((next) => apply({
+			...next,
+			...pendingSettings
+		}));
+		try {
+			apply({
+				...await readSettings(),
+				...pendingSettings
+			});
+		} catch (error) {
+			stopObserving();
+			throw error;
+		}
+		return {
+			get current() {
+				return current;
+			},
+			change(next) {
+				const immediate = current.shortcutsEnabled !== next.shortcutsEnabled || current.language !== next.language || current.iconTheme !== next.iconTheme;
+				if (current.collapsed !== next.collapsed) pendingSettings.collapsed = next.collapsed;
+				if (current.width !== next.width) pendingSettings.width = next.width;
+				if (current.shortcutsEnabled !== next.shortcutsEnabled) pendingSettings.shortcutsEnabled = next.shortcutsEnabled;
+				if (current.language !== next.language) pendingSettings.language = next.language;
+				if (current.iconTheme !== next.iconTheme) pendingSettings.iconTheme = next.iconTheme;
+				apply(next);
+				clearTimeout(settingsTimer);
+				if (immediate) flush();
+				else settingsTimer = setTimeout(flush, 300);
+			},
+			flush,
+			stop() {
+				stopped = true;
+				stopObserving();
+				flush();
+			}
+		};
+	}
 	var shaPattern = /^[a-f0-9]{40}$/i;
 	var normalPath = (path) => decodeURIComponent(path).replace(/\/$/, "");
 	var reservedRoots = new Set([
@@ -527,6 +1427,82 @@
 		"education",
 		"resources"
 	]);
+	var scalarObject = String.raw`\{((?:[^{}"]|"(?:\\.|[^"\\])*")*)\}`;
+	var streamRepo = new RegExp(String.raw`\brepo:\$R\[\d+\]=` + scalarObject);
+	var streamRoute = new RegExp(String.raw`\bpayload:\$R\[\d+\]=\{(?:path:("(?:\\.|[^"\\])*"),refInfo:\$R\[\d+\]=` + scalarObject + String.raw`|codeLineWrapEnabled:![01],refInfo:\$R\[\d+\]=` + scalarObject + String.raw`,path:("(?:\\.|[^"\\])*"))`, "g");
+	function scalarFields(source) {
+		const fields = {};
+		for (const [, key, value] of source.matchAll(/(?:^|,)(\w+):("(?:\\.|[^"\\])*"|\d+|!0|!1)(?=,|$)/g)) fields[key] = value === "!0" ? true : value === "!1" ? false : JSON.parse(value);
+		return fields;
+	}
+	function scriptPayload(script, url) {
+		const source = script.textContent || "";
+		if (script.getAttribute("data-target") === "react-app.embeddedData") return JSON.parse(source || "{}").payload;
+		if (!script.hasAttribute("data-tsr-stream-part") || !source.startsWith("$_TSR.router=")) return;
+		const repository = streamRepo.exec(source);
+		if (!repository) return;
+		const repo = scalarFields(repository[1]);
+		if (typeof repo.ownerLogin !== "string" || typeof repo.name !== "string") return;
+		for (const route of source.matchAll(streamRoute)) {
+			const refInfo = scalarFields(route[2] || route[3]);
+			if (typeof refInfo.name !== "string" || typeof refInfo.currentOid !== "string" || refInfo.refType !== "branch" && refInfo.refType !== "tag" && refInfo.refType !== "commit") continue;
+			const view = url.pathname.split("/")[3];
+			const name = view === "blob" ? "codeViewBlobLayoutRoute" : view === "tree" ? "codeViewTreeRoute" : "codeViewRepoRoute";
+			return {
+				codeViewLayoutRoute: { repo: {
+					ownerLogin: repo.ownerLogin,
+					name: repo.name,
+					id: repo.id,
+					public: repo.public,
+					private: repo.private,
+					isEmpty: repo.isEmpty === true
+				} },
+				[name]: {
+					path: JSON.parse(route[1] || route[4]),
+					refInfo: {
+						name: refInfo.name,
+						currentOid: refInfo.currentOid,
+						refType: refInfo.refType
+					}
+				}
+			};
+		}
+	}
+	function readInitialPage(doc, url) {
+		let page = readPage(doc, url);
+		if (doc.readyState !== "loading") return Promise.resolve(page);
+		const { promise, resolve } = Promise.withResolvers();
+		const inspect = (node) => {
+			if (!(node instanceof Element) || page.kind !== "unresolved") return;
+			const scripts = node.tagName === "SCRIPT" ? [node] : node.querySelectorAll("script[data-target=\"react-app.embeddedData\"],script[data-tsr-stream-part]");
+			for (const script of scripts) try {
+				const payload = scriptPayload(script, url);
+				if (!payload) continue;
+				const next = readPage(doc, url, payload);
+				if (next.kind === "code" || next.kind === "empty") {
+					page = next;
+					observer.disconnect();
+					return;
+				}
+			} catch {}
+		};
+		const observer = new MutationObserver((records) => {
+			for (const record of records) {
+				if (record.target instanceof HTMLScriptElement) inspect(record.target);
+				for (const node of record.addedNodes) inspect(node);
+				for (const node of record.removedNodes) inspect(node);
+			}
+		});
+		observer.observe(doc, {
+			childList: true,
+			subtree: true
+		});
+		doc.addEventListener("DOMContentLoaded", () => {
+			observer.disconnect();
+			resolve(page.kind === "unresolved" ? readPage(doc, url) : page);
+		}, { once: true });
+		return promise;
+	}
 	function readPage(doc, url, payload) {
 		if (url.origin !== "https://github.com") return { kind: "outside" };
 		const parts = url.pathname.split("/").filter(Boolean);
@@ -546,9 +1522,11 @@
 			kind: "unresolved",
 			message: msg("Waiting for GitHub repository context…")
 		};
-		const script = doc.querySelector(embeddedSelector);
 		try {
-			payload ??= JSON.parse(script?.textContent || "{}").payload;
+			if (!payload) for (const script of doc.querySelectorAll("react-app[app-name=\"code-view\"] script[data-target=\"react-app.embeddedData\"],script[data-tsr-stream-part]")) {
+				payload = scriptPayload(script, url);
+				if (payload) break;
+			}
 			const repository = (payload?.codeViewLayoutRoute)?.repo;
 			if (repository?.ownerLogin?.toLowerCase() !== owner.toLowerCase() || repository?.name?.toLowerCase() !== repo.toLowerCase()) {
 				const nwo = doc.querySelector("meta[name=\"octolytics-dimension-repository_nwo\"]")?.getAttribute("content");
@@ -1145,725 +2123,6 @@
 			close
 		};
 	}
-	var settingsKey = "ogt:settings:v1";
-	var prefix = "ogt:data:v1:";
-	var cachePrefix = "ogt:cache:v2:";
-	var storageLock = "opsgittrees:storage";
-	var objectSha = /^[0-9a-f]{40}$/i;
-	var encoder = new TextEncoder();
-	var totalLimit = 16777216;
-	var trimTextThreshold = 1048576;
-	var pendingTrimText = 0;
-	var recent = new Map();
-	function rememberUse(key) {
-		recent.delete(key);
-		recent.set(key, Date.now());
-		if (recent.size > 1024) {
-			const oldest = recent.keys().next().value;
-			if (oldest !== void 0) recent.delete(oldest);
-		}
-	}
-	function hasCachedCoverage(group, sha) {
-		const known = group.memo.get(sha);
-		if (known !== void 0) return known;
-		const cached = group.blocks.get(sha);
-		if (cached?.recursive && !cached.recursive.truncated) {
-			group.memo.set(sha, true);
-			return true;
-		}
-		if (group.visiting.has(sha)) return false;
-		if (!cached?.listing || cached.listing.truncated) {
-			group.memo.set(sha, false);
-			return false;
-		}
-		group.visiting.add(sha);
-		const complete = cached.listing.tree.every((entry) => entry.type !== "tree" || hasCachedCoverage(group, entry.sha));
-		group.visiting.delete(sha);
-		group.memo.set(sha, complete);
-		return complete;
-	}
-	var StorageLimitError = class extends Error {
-		detail = msg("Persistent-cache budget exceeded; loaded paths remain available in memory.");
-		constructor() {
-			super();
-			this.message = renderText(this.detail);
-		}
-	};
-	var cacheScope = (context, scope) => context.visibility === "public" ? "public" : scope.id;
-	var viewKey = (context, scope) => prefix + JSON.stringify([
-		"view",
-		context.repoId,
-		context.refKind,
-		context.refName,
-		cacheScope(context, scope)
-	]);
-	var commitKey = (context, scope) => cachePrefix + JSON.stringify([
-		"commit",
-		context.repoId,
-		context.commitSha,
-		cacheScope(context, scope)
-	]);
-	var blockKey = (context, scope, sha, recursive) => cachePrefix + JSON.stringify([
-		"tree",
-		context.repoId,
-		sha,
-		recursive,
-		cacheScope(context, scope)
-	]);
-	async function allowed(context, scope) {
-		if (context.visibility === "public") return true;
-		const now = await readAuthScope();
-		return scope.authenticated && now.authenticated && now.id === scope.id && isAuthScopeCurrent(scope);
-	}
-	function validTreeView(value) {
-		if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-		const view = value;
-		return Array.isArray(view.expanded) && view.expanded.every((path) => typeof path === "string") && typeof view.scrollTop === "number" && Number.isFinite(view.scrollTop) && view.scrollTop >= 0 && (view.anchorPath === null || typeof view.anchorPath === "string") && typeof view.anchorOffset === "number" && Number.isFinite(view.anchorOffset) && view.anchorOffset >= 0;
-	}
-	function validViewState(value) {
-		if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-		const view = value;
-		if (!validTreeView(view.browsing)) return false;
-		if (view.search === null) return true;
-		if (!view.search || typeof view.search !== "object" || Array.isArray(view.search)) return false;
-		return typeof view.search.query === "string" && validTreeView(view.search.view) && Array.isArray(view.search.collapsed) && view.search.collapsed.every((path) => typeof path === "string");
-	}
-	function parseLegacy(key, value) {
-		if (typeof value !== "string") return null;
-		try {
-			const record = JSON.parse(value);
-			const identity = JSON.parse(key.slice(12));
-			if (!record || record.schema !== 1 || !Array.isArray(identity) || !Number.isSafeInteger(identity[1]) || identity[1] <= 0 || typeof record.scope !== "string" || !record.scope || record.private !== (record.scope !== "public") || !Number.isFinite(record.usedAt) || record.usedAt < 0 || identity.at(-1) !== record.scope) return null;
-			if (identity[0] === "tree" && identity.length === 4 && typeof identity[2] === "string" && objectSha.test(identity[2]) && Array.isArray(record.entries) && !("view" in record) && parseTreeResponse({
-				sha: identity[2],
-				truncated: false,
-				tree: record.entries
-			}, identity[2]) && record.entries.every((entry) => typeof entry.name === "string" && typeof entry.mode === "string")) return record;
-			if (identity[0] === "view" && identity.length === 5 && [
-				"branch",
-				"tag",
-				"commit"
-			].includes(identity[2]) && typeof identity[3] === "string" && identity[3] && validViewState(record.view) && !("entries" in record)) return record;
-			return null;
-		} catch {
-			return null;
-		}
-	}
-	function parseCache(key, value) {
-		if (!key.startsWith(cachePrefix) || typeof value !== "string") return null;
-		try {
-			const record = JSON.parse(value);
-			const identity = JSON.parse(key.slice(13));
-			if (!record || !Array.isArray(identity) || record.schema !== 2 || typeof record.repoId !== "number" || !Number.isSafeInteger(record.repoId) || record.repoId <= 0 || typeof record.scope !== "string" || !record.scope || typeof record.private !== "boolean" || record.private !== (record.scope !== "public") || typeof record.usedAt !== "number" || !Number.isFinite(record.usedAt) || record.usedAt < 0 || typeof record.treeSha !== "string" || !objectSha.test(record.treeSha) || identity[1] !== record.repoId) return null;
-			if (record.kind === "commit") {
-				if (identity.length !== 4 || identity[0] !== "commit" || identity[2] !== record.commitSha || identity[3] !== record.scope || typeof record.commitSha !== "string" || !objectSha.test(record.commitSha)) return null;
-				return record;
-			}
-			if (identity.length !== 5 || identity[0] !== "tree" || identity[2] !== record.treeSha || identity[3] !== record.recursive || identity[4] !== record.scope || typeof record.recursive !== "boolean") return null;
-			if (record.kind === "split") return record.recursive && !("response" in record) ? record : null;
-			if (record.kind !== "response") return null;
-			const response = parseTreeResponse(record.response, record.treeSha);
-			if (!response) return null;
-			record.response = response;
-			return record;
-		} catch {
-			return null;
-		}
-	}
-	async function readCacheRecord(key, context, scope) {
-		if (!await allowed(context, scope)) return null;
-		const record = parseCache(key, await _GM.getValue(key));
-		if (!record || record.scope !== cacheScope(context, scope) || record.private !== (context.visibility !== "public") || !await allowed(context, scope)) {
-			recent.delete(key);
-			return null;
-		}
-		rememberUse(key);
-		return record;
-	}
-	async function changeUnchanged(key, raw, scope, replacement) {
-		return withAuthLock(async () => {
-			if (!isAuthScopeCurrent(scope)) return false;
-			const current = await _GM.getValue(key);
-			if (!isAuthScopeCurrent(scope) || current !== raw) return false;
-			if (replacement === void 0) {
-				await _GM.deleteValue(key);
-				recent.delete(key);
-			} else await _GM.setValue(key, replacement);
-			return true;
-		});
-	}
-	async function readRecord(key, context, scope) {
-		if (!await allowed(context, scope)) return null;
-		const record = parseLegacy(key, await _GM.getValue(key));
-		if (!record || record.scope !== cacheScope(context, scope) || record.private !== (context.visibility !== "public") || !await allowed(context, scope)) {
-			recent.delete(key);
-			return null;
-		}
-		rememberUse(key);
-		return record;
-	}
-	async function trim() {
-		const scope = await readAuthScope();
-		const records = [];
-		const groups = new Map();
-		const present = new Set();
-		for (const key of await _GM.listValues()) {
-			if (!key.startsWith(prefix) && !key.startsWith(cachePrefix)) continue;
-			const raw = await _GM.getValue(key);
-			if (!isAuthScopeCurrent(scope)) return false;
-			const record = key.startsWith(cachePrefix) ? parseCache(key, raw) : parseLegacy(key, raw);
-			if (!record && key.startsWith(prefix)) continue;
-			if (!record || record.schema === 1 && record.entries || record.private && (!scope.authenticated || record.scope !== scope.id)) {
-				await changeUnchanged(key, raw, scope);
-				continue;
-			}
-			present.add(key);
-			records.push({
-				key,
-				raw,
-				bytes: encoder.encode(raw).byteLength,
-				usedAt: Math.max(record.usedAt, recent.get(key) ?? record.usedAt),
-				record
-			});
-			if (record.schema !== 2 || record.kind !== "response") continue;
-			const identity = JSON.stringify([record.repoId, record.scope]);
-			let group = groups.get(identity);
-			if (!group) {
-				group = {
-					blocks: new Map(),
-					memo: new Map(),
-					visiting: new Set()
-				};
-				groups.set(identity, group);
-			}
-			let blocks = group.blocks.get(record.treeSha);
-			if (!blocks) {
-				blocks = {};
-				group.blocks.set(record.treeSha, blocks);
-			}
-			blocks[record.recursive ? "recursive" : "listing"] = record.response;
-		}
-		if (!isAuthScopeCurrent(scope)) return false;
-		for (const key of recent.keys()) if (!present.has(key)) recent.delete(key);
-		let size = records.reduce((bytes, item) => bytes + item.bytes, 0);
-		records.sort((a, b) => a.usedAt - b.usedAt);
-		for (const item of records) {
-			if (!isAuthScopeCurrent(scope)) return false;
-			const record = item.record;
-			if (record.schema !== 2 || record.kind !== "response" || !record.recursive || !record.response.truncated) continue;
-			const group = groups.get(JSON.stringify([record.repoId, record.scope]));
-			if (size <= totalLimit && (!group || !hasCachedCoverage(group, record.treeSha))) continue;
-			const split = {
-				schema: 2,
-				kind: "split",
-				repoId: record.repoId,
-				scope: record.scope,
-				private: record.private,
-				usedAt: record.usedAt,
-				treeSha: record.treeSha,
-				recursive: true
-			};
-			const replacement = serialize(split), bytes = encoder.encode(replacement).byteLength;
-			if (await changeUnchanged(item.key, item.raw, scope, replacement)) {
-				size += bytes - item.bytes;
-				item.raw = replacement;
-				item.bytes = bytes;
-				item.record = split;
-			}
-		}
-		for (const skeleton of [false, true]) for (const item of records) {
-			if (!isAuthScopeCurrent(scope)) return false;
-			if (size <= totalLimit) return true;
-			const record = item.record;
-			if ((record.schema === 2 && (record.kind === "split" || record.kind === "response" && !record.recursive)) !== skeleton) continue;
-			if (await changeUnchanged(item.key, item.raw, scope)) size -= item.bytes;
-		}
-		return isAuthScopeCurrent(scope);
-	}
-	function serialize(record) {
-		const value = JSON.stringify(record);
-		if (encoder.encode(value).byteLength > totalLimit) throw new StorageLimitError();
-		return value;
-	}
-	function noteSuccessfulWrite(serialized) {
-		pendingTrimText += serialized.length;
-		return pendingTrimText >= trimTextThreshold;
-	}
-	function resetTrimCounters() {
-		pendingTrimText = 0;
-	}
-	async function finishWrite(key, serialized, context, scope, written = true) {
-		const authorized = await allowed(context, scope);
-		if (authorized && written && noteSuccessfulWrite(serialized) && await trim()) resetTrimCounters();
-		if (!authorized || !await allowed(context, scope)) {
-			await changeUnchanged(key, serialized, await readAuthScope());
-			throw new DOMException("Authorization changed", "AbortError");
-		}
-	}
-	async function writeRecord(key, context, scope, record) {
-		await navigator.locks.request(storageLock, async () => {
-			if (!await allowed(context, scope)) throw new DOMException("Authorization changed", "AbortError");
-			const serialized = serialize(record);
-			if (record.schema === 2 && record.kind === "response") {
-				const raw = await _GM.getValue(key), previous = parseCache(key, raw);
-				if (!await allowed(context, scope)) throw new DOMException("Authorization changed", "AbortError");
-				if (record.response.truncated && (previous?.kind === "split" || previous?.kind === "response" && !previous.response.truncated)) {
-					rememberUse(key);
-					await finishWrite(key, raw, context, scope, false);
-					return;
-				}
-			}
-			await _GM.setValue(key, serialized);
-			rememberUse(key);
-			await finishWrite(key, serialized, context, scope);
-		});
-	}
-	function normalizeSettings(value) {
-		return {
-			collapsed: typeof value?.collapsed === "boolean" ? value.collapsed : false,
-			width: typeof value?.width === "number" && Number.isFinite(value.width) ? Math.max(200, Math.min(480, value.width)) : 280,
-			shortcutsEnabled: value?.shortcutsEnabled !== false,
-			language: value?.language === "en" || value?.language === "zh-CN" ? value.language : "auto",
-			iconTheme: value?.iconTheme === "material" || value?.iconTheme === "atom" ? value.iconTheme : "default"
-		};
-	}
-	async function readSettings() {
-		return normalizeSettings(await _GM.getValue(settingsKey, {}));
-	}
-	async function writeSettings(changes) {
-		await navigator.locks.request("opsgittrees:settings", async () => {
-			await _GM.setValue(settingsKey, {
-				...await readSettings(),
-				...changes
-			});
-		});
-	}
-	function observeSettings(listener) {
-		let stopped = false;
-		const registration = Promise.resolve(_GM.addValueChangeListener(settingsKey, (_name, _old, value) => {
-			if (!stopped) listener(normalizeSettings(value));
-		}));
-		return () => {
-			stopped = true;
-			registration.then((id) => _GM.removeValueChangeListener(id));
-		};
-	}
-	async function readCommitTree(context, scope) {
-		const record = await readCacheRecord(commitKey(context, scope), context, scope);
-		return record?.kind === "commit" ? record.treeSha : null;
-	}
-	async function writeCommitTree(context, scope) {
-		if (!Number.isSafeInteger(context.repoId) || context.repoId <= 0 || !objectSha.test(context.commitSha) || !objectSha.test(context.rootTreeSha)) throw new TypeError("Invalid commit cache identity");
-		await writeRecord(commitKey(context, scope), context, scope, {
-			schema: 2,
-			kind: "commit",
-			repoId: context.repoId,
-			scope: cacheScope(context, scope),
-			private: context.visibility !== "public",
-			usedAt: Date.now(),
-			commitSha: context.commitSha,
-			treeSha: context.rootTreeSha
-		});
-	}
-	async function readTreeBlock(context, scope, sha, recursive) {
-		const record = await readCacheRecord(blockKey(context, scope, sha, recursive), context, scope);
-		return record?.kind === "response" ? {
-			kind: "response",
-			response: record.response
-		} : record?.kind === "split" ? { kind: "split" } : null;
-	}
-	async function writeTreeBlock(context, scope, sha, recursive, response) {
-		const validated = parseTreeResponse(response, sha);
-		if (!validated || !Number.isSafeInteger(context.repoId) || context.repoId <= 0 || typeof recursive !== "boolean") throw new TypeError("Invalid tree cache response");
-		await writeRecord(blockKey(context, scope, sha, recursive), context, scope, {
-			schema: 2,
-			kind: "response",
-			repoId: context.repoId,
-			scope: cacheScope(context, scope),
-			private: context.visibility !== "public",
-			usedAt: Date.now(),
-			treeSha: sha,
-			recursive,
-			response: validated
-		});
-	}
-	async function readView(context, scope) {
-		return (await readRecord(viewKey(context, scope), context, scope))?.view || null;
-	}
-	async function writeView(context, scope, view) {
-		if (context.visibility !== "public" && (!scope.authenticated || !isAuthScopeCurrent(scope))) throw new DOMException("Authorization changed", "AbortError");
-		const key = viewKey(context, scope);
-		const serialized = serialize({
-			schema: 1,
-			scope: cacheScope(context, scope),
-			private: context.visibility !== "public",
-			usedAt: Date.now(),
-			view
-		});
-		_GM_setValue(key, serialized);
-		await navigator.locks.request(storageLock, () => finishWrite(key, serialized, context, scope));
-	}
-	async function purgePrivateData() {
-		await navigator.locks.request(storageLock, async () => {
-			if (await trim()) resetTrimCounters();
-		});
-	}
-	function parentPath(path) {
-		const slash = path.lastIndexOf("/");
-		return slash < 0 ? "" : path.slice(0, slash);
-	}
-	function ancestors(path) {
-		const result = [];
-		for (let parent = parentPath(path); parent; parent = parentPath(parent)) result.push(parent);
-		return result;
-	}
-	var TreeIndex = class {
-		entries = new Map();
-		children = new Map([["", []]]);
-		dirty = new Set();
-		add(entries, prefix = "") {
-			for (const entry of entries) {
-				const path = prefix ? prefix + "/" + entry.path : entry.path;
-				for (const ancestor of ancestors(path).reverse()) if (!this.entries.has(ancestor)) this.insert({
-					path: ancestor,
-					name: ancestor.slice(ancestor.lastIndexOf("/") + 1),
-					sha: "",
-					mode: "040000",
-					type: "tree"
-				});
-				this.insert({
-					...entry,
-					path,
-					name: path.slice(path.lastIndexOf("/") + 1)
-				});
-			}
-		}
-		insert(entry) {
-			const old = this.entries.get(entry.path);
-			this.entries.set(entry.path, entry);
-			if (entry.type === "tree" && !this.children.has(entry.path)) this.children.set(entry.path, []);
-			const parent = parentPath(entry.path);
-			if (!this.children.has(parent)) this.children.set(parent, []);
-			if (!old) this.children.get(parent).push(entry.path);
-			this.dirty.add(parent);
-		}
-		view(state, pending = 0, reason) {
-			for (const parent of this.dirty) this.children.get(parent)?.sort((a, b) => {
-				const left = this.entries.get(a), right = this.entries.get(b);
-				if (left.type === "tree" !== (right.type === "tree")) return left.type === "tree" ? -1 : 1;
-				return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
-			});
-			this.dirty.clear();
-			return {
-				entries: this.entries,
-				children: this.children,
-				state,
-				pending,
-				reason
-			};
-		}
-	};
-	var emptyTreeSha = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-	function startPreload(context, scope, client, onChange, signal) {
-		const index = new TreeIndex();
-		const queue = context.rootTreeSha === emptyTreeSha ? [] : [{
-			sha: context.rootTreeSha,
-			prefix: "",
-			recursive: true
-		}];
-		const missing = [];
-		const responses = new Map();
-		const activeKeys = new Map();
-		let visible = new Set();
-		let active = 0, batchRequests = 0, timer;
-		let stopped = false, halted = false, terminalIncomplete = false;
-		let state = "loading";
-		let reason, storageReason;
-		let canResume = false;
-		let resumeAt;
-		const hasPendingKey = (key) => queue.some((task) => keyOf(task) === key) || missing.some((task) => keyOf(task) === key);
-		const releaseResponse = (key) => {
-			if (!responses.get(key)?.settled) return;
-			if (!(activeKeys.get(key) || 0) && !hasPendingKey(key)) responses.delete(key);
-		};
-		const dropSettledResponses = () => {
-			for (const key of responses.keys()) releaseResponse(key);
-		};
-		const incompleteReason = msg("GitHub truncated a non-recursive directory listing. Results remain incomplete; this API cannot enumerate all entries.");
-		const emit = () => {
-			if (!signal.aborted) onChange({
-				...index.view(state, halted ? 0 : queue.length + missing.length + active, reason || (terminalIncomplete ? incompleteReason : storageReason)),
-				canResume,
-				resumeAt
-			});
-		};
-		const keyOf = (task) => task.sha + ":" + task.recursive;
-		const priority = (task) => !task.prefix || context.path === task.prefix || context.path.startsWith(task.prefix + "/") ? 0 : visible.has(task.prefix) ? 1 : 2;
-		function halt(message) {
-			halted = true;
-			clearTimeout(timer);
-			queue.length = 0;
-			missing.length = 0;
-			responses.clear();
-			if (context.visibility !== "public") {
-				index.entries.clear();
-				index.children.clear();
-			}
-			state = "failed";
-			reason = message;
-			canResume = false;
-			resumeAt = void 0;
-			emit();
-		}
-		function current() {
-			if (signal.aborted || halted) return false;
-			if (context.visibility !== "public" && !isAuthScopeCurrent(scope)) {
-				halt(msg("Authorization changed; private index cleared."));
-				return false;
-			}
-			return true;
-		}
-		function storageFailure(error) {
-			if (isAbortError(error)) halt(msg("Authorization changed; private index cleared."));
-			else storageReason = error instanceof StorageLimitError ? error.detail : msg("Persistent cache unavailable; index remains usable in memory.");
-		}
-		async function readCached(task) {
-			try {
-				return await readTreeBlock(context, scope, task.sha, task.recursive);
-			} catch (error) {
-				if (current()) storageFailure(error);
-				return null;
-			}
-		}
-		function pause(message, nextState, retry, at) {
-			stopped = true;
-			dropSettledResponses();
-			const barrier = Math.max(resumeAt || 0, at || 0, client.quota.blockedUntil || 0) || void 0;
-			if (retry && resumeAt && resumeAt > Date.now() && (!at || at < resumeAt)) {
-				resumeAt = barrier;
-				emit();
-				return;
-			}
-			state = nextState;
-			reason = message;
-			canResume = retry;
-			resumeAt = barrier;
-			emit();
-		}
-		function schedule() {
-			if (!current()) return;
-			const quota = client.quota;
-			if (quota.resumeAt && Date.now() >= quota.resumeAt) {
-				quota.remaining = null;
-				quota.resumeAt = null;
-			}
-			queue.sort((a, b) => priority(a) - priority(b));
-			missing.sort((a, b) => priority(a) - priority(b));
-			while (active < 2) {
-				let task = queue.shift();
-				const network = !task;
-				if (!task) {
-					const shared = missing.findIndex((candidate) => responses.has(keyOf(candidate)));
-					if (shared >= 0) task = missing.splice(shared, 1)[0];
-					else {
-						if (!missing.length || stopped) break;
-						if (quota.blockedUntil && quota.blockedUntil > Date.now()) {
-							pause(msg("GitHub rate limit remains active."), "paused", true, quota.blockedUntil);
-							break;
-						}
-						if (quota.remaining !== null && quota.remaining <= 5) {
-							pause(msg("GitHub request quota is low. Loaded paths remain usable; continue after the quota resets."), "paused", true, quota.resumeAt || void 0);
-							break;
-						}
-						if (batchRequests >= 40) break;
-						task = missing.shift();
-					}
-				}
-				if (!task || !current()) break;
-				active++;
-				run(task, network);
-			}
-			if (!queue.length && !missing.length && !active) {
-				state = terminalIncomplete ? "partial" : "complete";
-				canResume = false;
-				resumeAt = void 0;
-				responses.clear();
-				emit();
-			} else if (!active && missing.length && !stopped && batchRequests >= 40 && !timer) timer = setTimeout(() => {
-				timer = void 0;
-				batchRequests = 0;
-				schedule();
-			}, 0);
-		}
-		async function run(task, network) {
-			const runKey = keyOf(task);
-			activeKeys.set(runKey, (activeKeys.get(runKey) || 0) + 1);
-			let publish = false;
-			try {
-				let data;
-				if (!network) {
-					const cached = await readCached(task);
-					if (!current()) return;
-					if (cached?.kind === "response") data = cached.response;
-					else if (task.recursive) {
-						const enumeration = {
-							...task,
-							recursive: false
-						};
-						const direct = await readCached(enumeration);
-						if (!current()) return;
-						if (direct?.kind === "response") {
-							task = enumeration;
-							data = direct.response;
-						} else if (cached?.kind === "split") task = enumeration;
-					}
-					if (!data) {
-						missing.push(task);
-						return;
-					}
-				} else {
-					const key = keyOf(task);
-					let slot = responses.get(key);
-					if (!slot) {
-						batchRequests++;
-						publish = true;
-						const created = {
-							promise: client.getTree(context, task.sha, task.recursive, signal),
-							settled: false
-						};
-						responses.set(key, created);
-						slot = created;
-						created.promise.then(() => {
-							created.settled = true;
-							if (responses.get(key) === created) releaseResponse(key);
-						}, () => {
-							created.settled = true;
-							if (responses.get(key) === created) responses.delete(key);
-						});
-					}
-					data = await slot.promise;
-					if (!current()) return;
-				}
-				index.add(data.tree, task.prefix);
-				if (task.recursive && data.truncated) queue.push({
-					...task,
-					recursive: false
-				});
-				else if (!task.recursive) {
-					if (data.truncated) terminalIncomplete = true;
-					for (const entry of data.tree) if (entry.type === "tree") queue.push({
-						sha: entry.sha,
-						prefix: task.prefix ? task.prefix + "/" + entry.path : entry.path,
-						recursive: true
-					});
-				}
-				if (!stopped) state = "partial";
-				emit();
-				schedule();
-				if (publish && current()) try {
-					await writeTreeBlock(context, scope, task.sha, task.recursive, data);
-				} catch (error) {
-					if (current()) storageFailure(error);
-				}
-			} catch (error) {
-				if (!current()) return;
-				if (isAbortError(error)) {
-					halt(msg("Authorization changed; private index cleared."));
-					return;
-				}
-				responses.delete(keyOf(task));
-				const failure = error instanceof ApiError ? error : new ApiError("network", msg("Directory request failed."));
-				const retry = failure.kind === "rate" || failure.kind === "network";
-				if (context.visibility !== "public" && !retry) {
-					halt(failure.detail);
-					return;
-				}
-				missing.unshift(task);
-				pause(failure.detail, failure.kind === "rate" ? "paused" : "failed", retry, failure.resumeAt || void 0);
-			} finally {
-				active--;
-				const remaining = (activeKeys.get(runKey) || 1) - 1;
-				if (remaining > 0) activeKeys.set(runKey, remaining);
-				else activeKeys.delete(runKey);
-				releaseResponse(runKey);
-				if (current()) {
-					emit();
-					schedule();
-				}
-			}
-		}
-		signal.addEventListener("abort", () => {
-			clearTimeout(timer);
-			queue.length = 0;
-			missing.length = 0;
-			responses.clear();
-		}, { once: true });
-		queueMicrotask(() => {
-			if (current()) {
-				emit();
-				schedule();
-			}
-		});
-		return {
-			resume() {
-				if (!current() || !stopped || !canResume || resumeAt && Date.now() < resumeAt) return;
-				if (client.quota.blockedUntil && client.quota.blockedUntil > Date.now()) return;
-				if (client.quota.remaining !== null && client.quota.remaining <= 5 && (!client.quota.resumeAt || Date.now() < client.quota.resumeAt)) return;
-				stopped = false;
-				state = "partial";
-				reason = void 0;
-				canResume = false;
-				resumeAt = void 0;
-				batchRequests = 0;
-				queue.push(...missing.splice(0));
-				schedule();
-			},
-			prioritize(paths) {
-				visible = new Set(paths);
-			}
-		};
-	}
-	function filterTree(index, query) {
-		const needle = query.trim().toLowerCase();
-		const included = new Set();
-		const autoExpanded = new Set();
-		const stack = (index.children.get("") || []).map((path) => ({
-			path,
-			inherited: false
-		}));
-		while (stack.length) {
-			const { path, inherited } = stack.pop();
-			const entry = index.entries.get(path);
-			const hit = !needle || path.toLowerCase().includes(needle);
-			if (hit || inherited) included.add(path);
-			if (hit && !inherited) for (const parent of ancestors(path)) {
-				included.add(parent);
-				autoExpanded.add(parent);
-			}
-			if (entry.type === "tree") for (const child of index.children.get(path) || []) stack.push({
-				path: child,
-				inherited: inherited || hit
-			});
-		}
-		return {
-			included,
-			autoExpanded
-		};
-	}
-	function visiblePaths(index, included, expanded) {
-		const result = [];
-		const stack = [...index.children.get("") || []].reverse();
-		while (stack.length) {
-			const path = stack.pop();
-			if (included && !included.has(path)) continue;
-			result.push(path);
-			if (expanded.has(path)) {
-				const children = index.children.get(path) || [];
-				for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
-			}
-		}
-		return result;
-	}
 	var manifest_default = {
 		revision: "ad94b47e2fd6c16c2d5efe4d1ec89c327102f139",
 		themes: {
@@ -1886,26 +2145,28 @@
 	var svgNamespace = "http://www.w3.org/2000/svg";
 	async function verifiedTheme(text, theme) {
 		if (typeof text !== "string" || text.length > manifest_default.themes[theme].bytes) return;
-		const bytes = new TextEncoder().encode(text), expected = manifest_default.themes[theme];
+		const bytes = measureSync("icons.theme.encode", text.length, () => new TextEncoder().encode(text)), expected = manifest_default.themes[theme];
 		if (bytes.length !== expected.bytes) return;
-		const digest = await crypto.subtle.digest("SHA-256", bytes);
+		const digest = await measureAsync("icons.theme.digest", bytes.length, () => crypto.subtle.digest("SHA-256", bytes));
 		if (Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("") !== expected.sha256) return;
-		return JSON.parse(text);
+		return measureSync("icons.theme.parse", text.length, () => JSON.parse(text));
 	}
 	async function readTheme(theme) {
 		const key = "ogt:icons:v1:" + theme, expected = manifest_default.themes[theme];
 		try {
-			const cached = await _GM.getValue(key, null);
+			const cached = await measureAsync("icons.theme.cache.get", 0, () => _GM.getValue(key, null));
 			if (cached?.sha256 === expected.sha256) {
 				const data = await verifiedTheme(cached.text, theme);
 				if (data) {
+					countPerformance("icons.theme.cache.hit");
 					themes[theme] = data;
 					return true;
 				}
 			}
 		} catch {}
+		countPerformance("icons.theme.cache.miss");
 		const url = "https://cdn.jsdelivr.net/gh/maxzhang666/OpsGitTrees@" + manifest_default.revision + "/src/file-icon-themes/" + theme + ".json";
-		const response = await _GM.xmlHttpRequest({
+		const response = await measureAsync("icons.theme.download", 0, () => _GM.xmlHttpRequest({
 			method: "GET",
 			url,
 			headers: { Accept: "application/json" },
@@ -1913,7 +2174,7 @@
 			anonymous: true,
 			redirect: "error",
 			timeout: 15e3
-		});
+		}));
 		if (response.status < 200 || response.status >= 300 || response.finalUrl !== url) return false;
 		const data = await verifiedTheme(response.responseText, theme);
 		if (!data) return false;
@@ -2002,14 +2263,292 @@
 		}
 		return template.cloneNode(true);
 	}
-	var style_default = ":host{--bg:var(--bgColor-default,var(--color-canvas-default,#fff));--input:var(--bgColor-default,var(--color-canvas-default,#fff));--fg:var(--fgColor-default,var(--color-fg-default,#1f2328));--muted:var(--fgColor-muted,var(--color-fg-muted,#59636e));--border:var(--borderColor-default,var(--color-border-default,#d1d9e0));--accent:var(--fgColor-accent,var(--color-accent-fg,#0969da));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#818b981a));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#818b9826));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#d1d9e0b3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#0969da));--on-accent:var(--control-checked-fgColor-rest,var(--color-fg-on-emphasis,#fff));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#f6f8fa));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#eff2f5));--mono:\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;color:var(--fg);--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif}:host([data-theme=dark]){--bg:var(--bgColor-default,var(--color-canvas-default,#0d1117));--input:var(--bgColor-default,var(--color-canvas-default,#0d1117));--fg:var(--fgColor-default,var(--color-fg-default,#f0f6fc));--muted:var(--fgColor-muted,var(--color-fg-muted,#9198a1));--border:var(--borderColor-default,var(--color-border-default,#3d444d));--accent:var(--fgColor-accent,var(--color-accent-fg,#4493f8));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#656c7633));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#656c7633));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#3d444db3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#1f6feb));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#212830));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#262c36));--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:0 0;border:0}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.resize:focus-visible,.viewport:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}svg{pointer-events:none;flex-shrink:0;width:16px;height:16px}button:hover{background:var(--hover)}.shell{background:var(--bg);border-right:1px solid var(--border);width:100%;height:100%;display:flex}.panel{flex-direction:column;flex:1;min-width:0;height:100%;display:flex}.header{flex-shrink:0}.repository-row,.ref-row{border-bottom:1px solid var(--border);align-items:center;gap:4px;min-height:30px;padding:2px 6px;display:flex}.icon-button{width:24px;height:24px;color:var(--muted);border-radius:var(--borderRadius-medium,6px);flex-shrink:0;place-items:center;padding:0;display:grid}.icon-button[aria-pressed=true],.search-toggle[aria-expanded=true]{background:var(--selection);color:var(--fg)}.repository-bar{flex:1;align-items:center;gap:4px;min-width:0;font-size:12px;display:flex}.repository-bar a{color:var(--accent);text-decoration:none}.repository-bar a:hover{text-decoration:underline}.owner,.repository{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.owner{max-width:40%}.repository{flex:1;font-weight:600}.repository-separator{color:var(--muted)}.ref-icon{width:14px;height:14px;color:var(--muted)}.ref-label{text-overflow:ellipsis;white-space:nowrap;min-width:0;font:11px var(--mono);color:var(--muted);flex:1;overflow:hidden}.search-bar{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);flex-shrink:0;align-items:center;gap:4px;margin:0 6px 6px;padding:0 4px 0 8px;display:flex}.search-bar:focus-within{border-color:var(--accent)}.search-bar input{background:0 0;border:0;outline:none;flex:1;min-width:0;padding:5px 0;font-size:12px}.search-bar input::-webkit-search-cancel-button{display:none}.search-bar input:placeholder-shown+.clear{display:none}.footer{border-top:1px solid var(--border);flex-shrink:0;align-items:center;display:flex}.footer .icon-button{margin:0 6px}.footer-info{flex:1;align-items:center;gap:8px;min-width:0;padding:5px 8px;display:flex}.brand{flex-shrink:0;font-size:11px;font-weight:600;line-height:16px}.status{min-width:0;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;flex:1;font-size:10px;line-height:16px;overflow:hidden}.resume,.message-token{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);padding:5px 8px;font-size:12px}.resume{color:var(--accent)}.tree-area{flex-direction:column;flex:1;min-height:0;display:flex}.tree-message{border-bottom:1px solid var(--border);overflow-wrap:anywhere;flex-direction:column;flex:0 auto;gap:8px;max-height:100%;padding:12px;font-size:12px;line-height:1.5;display:flex;overflow:auto}.tree-area.has-paths .tree-message{max-height:50%}.tree-message-title{font-weight:600}.tree-message p{color:var(--muted);margin:0}.tree-message-actions{flex-wrap:wrap;gap:6px;display:flex}.viewport{overscroll-behavior:contain;scrollbar-width:thin;flex:1;min-height:0;position:relative;overflow:auto}.tree-loading{color:var(--muted);text-align:center;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:16px;font-size:12px;display:flex;position:absolute;inset:0}.tree-loading svg{width:20px;height:20px;color:var(--accent);animation:1s linear infinite ogt-spin}@keyframes ogt-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.tree-loading svg{animation:none}}.canvas{min-width:100%;position:relative}.tree-row{border-radius:var(--borderRadius-medium,6px);width:100%;height:24px;font:12px var(--mono);color:var(--fg);text-align:left;background:0 0;border:0;align-items:center;gap:4px;padding-right:8px;text-decoration:none;display:flex;position:absolute;left:0}.tree-row:hover{background:var(--hover);text-decoration:none}.tree-row.current{background:var(--selection);color:var(--fg)}.indent-guides{background:repeating-linear-gradient(to right,var(--guide) 0 1px,transparent 1px 12px);pointer-events:none;position:absolute;top:0;bottom:0;left:14px}.expander{flex-shrink:0;place-items:center;width:12px;display:grid}.expander svg{width:12px;height:12px}.file-icon{width:14px;height:14px;color:var(--muted)}.folder-icon{color:var(--folder)}.file-icon .file-icon-light{display:none}:host([data-theme=light]) .file-icon .file-icon-light{display:block}:host([data-theme=light]) .file-icon .file-icon-normal{display:none}.file-name{white-space:nowrap;text-overflow:ellipsis;position:relative;overflow:hidden}.tree-row[aria-expanded] .file-name{font-weight:500}.no-results{color:var(--muted);flex:1;padding:16px 10px;font-size:12px}.settings{flex:1;min-height:0;padding:0 10px 16px;font-size:12px;overflow:auto}.settings h2{margin:22px 0 10px;font-size:12px;font-weight:600}.option{border-bottom:1px solid var(--border);justify-content:space-between;align-items:center;gap:8px;margin:16px 0;padding-bottom:16px;display:flex}.shortcut-help{color:var(--muted);margin-top:4px;font-size:11px;line-height:1.5;display:block}.option input{appearance:none;border:1px solid var(--muted);background:var(--input);cursor:pointer;border-radius:9px;flex-shrink:0;width:28px;height:16px;margin:0;position:relative}.option input:before{content:\"\";background:var(--muted);border-radius:50%;width:10px;height:10px;position:absolute;top:2px;left:2px}.option input:checked{background:var(--checked);border-color:var(--checked)}.option input:checked:before{background:var(--on-accent);transform:translate(12px)}.language-option{gap:7px;margin:8px 0 16px;display:grid}.language-option select{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);width:100%;min-width:0;padding:5px 7px}.settings button{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);margin:6px 0;padding:6px 8px}.settings button:hover{background:var(--button-hover)}.identity{color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.connection-status{overflow-wrap:anywhere;color:var(--muted)}.connection-status:empty{display:none}.rail{writing-mode:vertical-rl;width:24px;height:100%;color:var(--muted);text-align:start;padding:12px 4px;font-size:11px;display:none}.collapsed .panel,.collapsed .resize{display:none}.collapsed .rail{display:block}.resize{cursor:col-resize;touch-action:none;width:6px;position:absolute;top:0;bottom:0;right:-3px}.resize:hover,.resize:focus-visible{background:var(--accent);opacity:.5}";
-	var rowHeight = 24;
+	function filterTree(index, query) {
+		const needle = query.trim().toLowerCase();
+		const included = new Set();
+		const autoExpanded = new Set();
+		const stack = (index.children.get("") || []).map((path) => ({
+			path,
+			inherited: false
+		}));
+		while (stack.length) {
+			const { path, inherited } = stack.pop();
+			const entry = index.entries.get(path);
+			const hit = !needle || path.toLowerCase().includes(needle);
+			if (hit || inherited) included.add(path);
+			if (hit && !inherited) for (const parent of ancestors(path)) {
+				included.add(parent);
+				autoExpanded.add(parent);
+			}
+			if (entry.type === "tree") for (const child of index.children.get(path) || []) stack.push({
+				path: child,
+				inherited: inherited || hit
+			});
+		}
+		return {
+			included,
+			autoExpanded
+		};
+	}
+	function visiblePaths(index, included, expanded) {
+		const result = [];
+		const stack = [...index.children.get("") || []].reverse();
+		while (stack.length) {
+			const path = stack.pop();
+			if (included && !included.has(path)) continue;
+			result.push(path);
+			if (expanded.has(path)) {
+				const children = index.children.get(path) || [];
+				for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+			}
+		}
+		return result;
+	}
 	var emptySnapshot = () => ({
 		expanded: [],
 		scrollTop: 0,
 		anchorPath: null,
 		anchorOffset: 0
 	});
+	var TreeViewModel = class {
+		view = {
+			browsing: emptySnapshot(),
+			search: null
+		};
+		filtered = null;
+		positionEstablished = false;
+		currentIndex = {
+			entries: new Map(),
+			children: new Map(),
+			state: "loading",
+			pending: 0
+		};
+		visible = [];
+		open = new Set();
+		path = "";
+		get index() {
+			return this.currentIndex;
+		}
+		get paths() {
+			return this.visible;
+		}
+		get expanded() {
+			return this.open;
+		}
+		get currentPath() {
+			return this.path;
+		}
+		get query() {
+			return this.view.search?.query || "";
+		}
+		get searching() {
+			return this.view.search !== null;
+		}
+		get scrollTop() {
+			const state = this.readingState(), anchor = state.anchorPath ? this.visible.indexOf(state.anchorPath) : -1;
+			return anchor >= 0 ? anchor * 24 + state.anchorOffset : state.scrollTop;
+		}
+		setIndex(index, viewportHeight) {
+			return measureSync("tree.model.setIndex", index.entries.size, () => {
+				this.currentIndex = index;
+				if (index.state === "complete") {
+					const keep = (values) => values.filter((path) => index.entries.has(path));
+					this.view.browsing.expanded = keep(this.view.browsing.expanded);
+					if (this.view.search) {
+						this.view.search.view.expanded = keep(this.view.search.view.expanded);
+						this.view.search.collapsed = keep(this.view.search.collapsed);
+					}
+				}
+				this.rebuild(true);
+				if (!this.positionEstablished && !this.view.search && this.path && index.entries.has(this.path)) {
+					this.locate(viewportHeight);
+					return true;
+				}
+				return false;
+			});
+		}
+		setCurrentPath(path, reveal = true) {
+			this.path = path;
+			if (reveal && !this.view.search) {
+				this.view.browsing.expanded = [...new Set([...this.view.browsing.expanded, ...ancestors(path)])];
+				this.rebuild();
+			}
+		}
+		setQuery(query) {
+			if (!query) this.view.search = null;
+			else if (this.view.search) this.view.search.query = query;
+			else this.view.search = {
+				query,
+				view: emptySnapshot(),
+				collapsed: []
+			};
+			this.rebuild(true);
+		}
+		toggle(path) {
+			if (this.view.search) {
+				const manual = new Set(this.view.search.view.expanded), closed = new Set(this.view.search.collapsed);
+				if (this.open.has(path)) {
+					manual.delete(path);
+					closed.add(path);
+				} else {
+					manual.add(path);
+					closed.delete(path);
+				}
+				this.view.search.view.expanded = [...manual];
+				this.view.search.collapsed = [...closed];
+			} else {
+				const open = new Set(this.view.browsing.expanded);
+				if (open.has(path)) open.delete(path);
+				else open.add(path);
+				this.view.browsing.expanded = [...open];
+			}
+			this.rebuild();
+		}
+		captureScroll(scrollTop) {
+			const current = this.readingState();
+			if (current.anchorPath && !this.currentIndex.entries.has(current.anchorPath) && this.currentIndex.state !== "complete") return;
+			current.scrollTop = scrollTop;
+			current.anchorPath = this.visible[Math.floor(scrollTop / 24)] || null;
+			current.anchorOffset = scrollTop % 24;
+		}
+		locate(viewportHeight) {
+			measureSync("tree.model.locate", this.currentIndex.entries.size, () => {
+				this.view.search = null;
+				this.view.browsing.expanded = [...new Set([...this.view.browsing.expanded, ...ancestors(this.path)])];
+				this.rebuild(true);
+				const i = this.visible.indexOf(this.path);
+				if (i >= 0) {
+					const top = Math.max(0, i * 24 - (viewportHeight || 480) / 3);
+					this.view.browsing.scrollTop = top;
+					this.view.browsing.anchorPath = this.visible[Math.floor(top / 24)] || null;
+					this.view.browsing.anchorOffset = top % 24;
+				}
+				this.positionEstablished = true;
+			});
+		}
+		restore(view) {
+			this.view = structuredClone(view);
+			this.positionEstablished = true;
+			this.rebuild(true);
+		}
+		snapshot() {
+			return structuredClone(this.view);
+		}
+		reset() {
+			this.view = {
+				browsing: emptySnapshot(),
+				search: null
+			};
+			this.filtered = null;
+			this.visible = [];
+			this.open.clear();
+			this.path = "";
+			this.positionEstablished = false;
+		}
+		readingState() {
+			return this.view.search?.view || this.view.browsing;
+		}
+		rebuild(recompute = false) {
+			measureSync("tree.model.rebuild", this.currentIndex.entries.size, () => {
+				const search = this.view.search;
+				if (recompute) this.filtered = search ? measureSync("tree.model.filter", this.currentIndex.entries.size, () => filterTree(this.currentIndex, search.query)) : null;
+				this.open = new Set(this.view.browsing.expanded);
+				if (this.view.search) {
+					for (const path of this.filtered?.autoExpanded || []) this.open.add(path);
+					for (const path of this.view.search.view.expanded) this.open.add(path);
+					for (const path of this.view.search.collapsed) this.open.delete(path);
+				}
+				this.visible = measureSync("tree.model.visiblePaths", this.currentIndex.entries.size, () => visiblePaths(this.currentIndex, this.filtered?.included || null, this.open));
+				countPerformance("tree.model.visibleRows", this.visible.length);
+			});
+		}
+	};
+	function element$1(tag, className = "", text) {
+		const node = document.createElement(tag);
+		node.className = className;
+		if (text !== void 0) node.textContent = text;
+		return node;
+	}
+	function createTreeRenderer(viewport, canvas, shadow, callbacks) {
+		let lastStart = -1, lastEnd = -1;
+		return {
+			render(state, force = false) {
+				measureSync("tree.dom.render", state.paths.length, () => {
+					const { index, paths, expanded, context, currentPath, iconTheme } = state;
+					const start = Math.max(0, Math.floor(viewport.scrollTop / 24) - 8);
+					const end = Math.min(paths.length, Math.ceil((viewport.scrollTop + (viewport.clientHeight || 480)) / 24) + 8);
+					if (!force && start === lastStart && end === lastEnd) {
+						countPerformance("tree.dom.skipped");
+						return;
+					}
+					countPerformance("tree.dom.rows", end - start);
+					lastStart = start;
+					lastEnd = end;
+					const focused = shadow.activeElement?.dataset.path;
+					const fragment = document.createDocumentFragment();
+					for (let i = start; i < end; i++) {
+						const path = paths[i], entry = index.entries.get(path);
+						const row = entry.type === "tree" ? element$1("button") : element$1("a");
+						if (row instanceof HTMLButtonElement) {
+							row.type = "button";
+							row.setAttribute("aria-label", entry.name);
+						}
+						row.className = "tree-row" + (path === currentPath ? " current" : "");
+						row.dataset.path = path;
+						const depth = path.split("/").length;
+						row.style.top = i * 24 + "px";
+						row.style.paddingLeft = 8 + (depth - 1) * 12 + "px";
+						row.setAttribute("role", "treeitem");
+						row.setAttribute("aria-level", String(depth));
+						row.setAttribute("aria-selected", String(path === currentPath));
+						row.title = path;
+						const guides = element$1("span", "indent-guides");
+						guides.setAttribute("aria-hidden", "true");
+						guides.style.width = (depth - 1) * 12 + "px";
+						row.append(guides);
+						const expander = element$1("span", "expander");
+						if (entry.type === "tree") expander.append(svgIcon(expanded.has(path) ? "down" : "right"));
+						const icon = fileIcon(entry, iconTheme, expanded.has(path));
+						const name = element$1("span", "file-name", entry.name);
+						row.append(expander, icon, name);
+						if (entry.type === "tree") {
+							row.setAttribute("aria-expanded", String(expanded.has(path)));
+							row.addEventListener("click", () => callbacks.toggle(path));
+						} else {
+							const link = row;
+							link.href = context ? entry.type === "commit" ? parentDirectoryUrl(context, path) : fileUrl(context, path) : "#";
+							if (entry.type === "commit") row.setAttribute("aria-label", t("{name} (submodule; open parent directory on GitHub)", { name: entry.name }));
+							link.addEventListener("click", (event) => {
+								callbacks.capture();
+								if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+								event.preventDefault();
+								callbacks.navigate(path, link.href);
+							});
+						}
+						fragment.append(row);
+					}
+					canvas.replaceChildren(fragment);
+					if (focused) measureSync("tree.focus.restore", 1, () => {
+						const target = [...canvas.querySelectorAll("[data-path]")].find((el) => el.dataset.path === focused);
+						if (target) {
+							target.focus({ preventScroll: true });
+							countPerformance("tree.focus.restored");
+						}
+					});
+					callbacks.visible(paths.slice(start, end));
+				});
+			},
+			repaintIcons(state) {
+				measureSync("tree.icons.repaint", canvas.childElementCount, () => {
+					for (const row of canvas.children) {
+						const path = row.dataset.path, entry = state.index.entries.get(path);
+						if (entry) row.querySelector(".file-icon")?.replaceWith(fileIcon(entry, state.iconTheme, state.expanded.has(path)));
+					}
+				});
+			}
+		};
+	}
+	var style_default = ":host{--bg:var(--bgColor-default,var(--color-canvas-default,#fff));--input:var(--bgColor-default,var(--color-canvas-default,#fff));--fg:var(--fgColor-default,var(--color-fg-default,#1f2328));--muted:var(--fgColor-muted,var(--color-fg-muted,#59636e));--border:var(--borderColor-default,var(--color-border-default,#d1d9e0));--accent:var(--fgColor-accent,var(--color-accent-fg,#0969da));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#818b981a));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#818b9826));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#d1d9e0b3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#0969da));--on-accent:var(--control-checked-fgColor-rest,var(--color-fg-on-emphasis,#fff));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#f6f8fa));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#eff2f5));--mono:\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;color:var(--fg);--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif}:host([data-theme=dark]){--bg:var(--bgColor-default,var(--color-canvas-default,#0d1117));--input:var(--bgColor-default,var(--color-canvas-default,#0d1117));--fg:var(--fgColor-default,var(--color-fg-default,#f0f6fc));--muted:var(--fgColor-muted,var(--color-fg-muted,#9198a1));--border:var(--borderColor-default,var(--color-border-default,#3d444d));--accent:var(--fgColor-accent,var(--color-accent-fg,#4493f8));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#656c7633));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#656c7633));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#3d444db3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#1f6feb));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#212830));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#262c36));--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:0 0;border:0}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.resize:focus-visible,.viewport:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}svg{pointer-events:none;flex-shrink:0;width:16px;height:16px}button:hover{background:var(--hover)}.shell{background:var(--bg);border-right:1px solid var(--border);width:100%;height:100%;display:flex}.panel{flex-direction:column;flex:1;min-width:0;height:100%;display:flex}.header{flex-shrink:0}.repository-row,.ref-row{border-bottom:1px solid var(--border);align-items:center;gap:4px;min-height:30px;padding:2px 6px;display:flex}.icon-button{width:24px;height:24px;color:var(--muted);border-radius:var(--borderRadius-medium,6px);flex-shrink:0;place-items:center;padding:0;display:grid}.icon-button[aria-pressed=true],.search-toggle[aria-expanded=true]{background:var(--selection);color:var(--fg)}.repository-bar{flex:1;align-items:center;gap:4px;min-width:0;font-size:12px;display:flex}.repository-bar a{color:var(--accent);text-decoration:none}.repository-bar a:hover{text-decoration:underline}.owner,.repository{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.owner{max-width:40%}.repository{flex:1;font-weight:600}.repository-separator{color:var(--muted)}.ref-icon{width:14px;height:14px;color:var(--muted)}.ref-label{text-overflow:ellipsis;white-space:nowrap;min-width:0;font:11px var(--mono);color:var(--muted);flex:1;overflow:hidden}.search-bar{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);flex-shrink:0;align-items:center;gap:4px;margin:0 6px 6px;padding:0 4px 0 8px;display:flex}.search-bar:focus-within{border-color:var(--accent)}.search-bar input{background:0 0;border:0;outline:none;flex:1;min-width:0;padding:5px 0;font-size:12px}.search-bar input::-webkit-search-cancel-button{display:none}.search-bar input:placeholder-shown+.clear{display:none}.footer{border-top:1px solid var(--border);flex-shrink:0;align-items:center;display:flex}.footer .icon-button{margin:0 6px}.footer-info{flex:1;align-items:center;gap:8px;min-width:0;padding:5px 8px;display:flex}.brand{flex-shrink:0;font-size:11px;font-weight:600;line-height:16px}.status{min-width:0;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;flex:1;font-size:10px;line-height:16px;overflow:hidden}.resume,.message-token{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);padding:5px 8px;font-size:12px}.resume{color:var(--accent)}.tree-area{flex-direction:column;flex:1;min-height:0;display:flex}.tree-message{border-bottom:1px solid var(--border);overflow-wrap:anywhere;flex-direction:column;flex:0 auto;gap:8px;max-height:100%;padding:12px;font-size:12px;line-height:1.5;display:flex;overflow:auto}.tree-area.has-paths .tree-message{max-height:50%}.tree-message-title{font-weight:600}.tree-message p{color:var(--muted);margin:0}.tree-message-actions{flex-wrap:wrap;gap:6px;display:flex}.viewport{overscroll-behavior:contain;scrollbar-width:thin;flex:1;min-height:0;position:relative;overflow:auto}.tree-loading{color:var(--muted);text-align:center;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:16px;font-size:12px;display:flex;position:absolute;inset:0}.tree-loading svg{width:20px;height:20px;color:var(--accent);animation:1s linear infinite ogt-spin}@keyframes ogt-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.tree-loading svg{animation:none}}.canvas{min-width:100%;position:relative}.tree-row{border-radius:var(--borderRadius-medium,6px);width:100%;height:24px;font:12px var(--mono);color:var(--fg);text-align:left;background:0 0;border:0;align-items:center;gap:4px;padding-right:8px;text-decoration:none;display:flex;position:absolute;left:0}.tree-row:hover{background:var(--hover);text-decoration:none}.tree-row.current{background:var(--selection);color:var(--fg)}.indent-guides{background:repeating-linear-gradient(to right,var(--guide) 0 1px,transparent 1px 12px);pointer-events:none;position:absolute;top:0;bottom:0;left:14px}.expander{flex-shrink:0;place-items:center;width:12px;display:grid}.expander svg{width:12px;height:12px}.file-icon{width:14px;height:14px;color:var(--muted)}.folder-icon{color:var(--folder)}.file-icon .file-icon-light{display:none}:host([data-theme=light]) .file-icon .file-icon-light{display:block}:host([data-theme=light]) .file-icon .file-icon-normal{display:none}.file-name{white-space:nowrap;text-overflow:ellipsis;position:relative;overflow:hidden}.tree-row[aria-expanded] .file-name{font-weight:500}.no-results{color:var(--muted);flex:1;padding:16px 10px;font-size:12px}.settings{flex:1;min-height:0;padding:0 10px 16px;font-size:12px;overflow:auto}.settings h2{margin:22px 0 10px;font-size:12px;font-weight:600}.option{border-bottom:1px solid var(--border);justify-content:space-between;align-items:center;gap:8px;margin:16px 0;padding-bottom:16px;display:flex}.shortcut-help{color:var(--muted);margin-top:4px;font-size:11px;line-height:1.5;display:block}.option input{appearance:none;border:1px solid var(--muted);background:var(--input);cursor:pointer;border-radius:9px;flex-shrink:0;width:28px;height:16px;margin:0;position:relative}.option input:before{content:\"\";background:var(--muted);border-radius:50%;width:10px;height:10px;position:absolute;top:2px;left:2px}.option input:checked{background:var(--checked);border-color:var(--checked)}.option input:checked:before{background:var(--on-accent);transform:translate(12px)}.language-option{gap:7px;margin:8px 0 16px;display:grid}.language-option select{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);width:100%;min-width:0;padding:5px 7px}.settings button{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);margin:6px 0;padding:6px 8px}.settings button:hover{background:var(--button-hover)}.identity{color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.connection-status{overflow-wrap:anywhere;color:var(--muted)}.connection-status:empty{display:none}.rail{writing-mode:vertical-rl;width:24px;height:100%;color:var(--muted);text-align:start;padding:12px 4px;font-size:11px;display:none}.collapsed .panel,.collapsed .resize{display:none}.collapsed .rail{display:block}.resize{cursor:col-resize;touch-action:none;width:6px;position:absolute;top:0;bottom:0;right:-3px}.resize:hover,.resize:focus-visible{background:var(--accent);opacity:.5}";
 	function element(tag, className = "", text) {
 		const node = document.createElement(tag);
 		node.className = className;
@@ -2173,6 +2712,18 @@
 		shortcutText.append(text("span", "", "Keyboard shortcuts"), shortcutHelp);
 		shortcutsLabel.append(shortcutText, shortcuts);
 		settingsPanel.append(shortcutsLabel);
+		const directoryCache = element("section", "directory-cache");
+		const cacheHeading = text("h2", "", "Repository directory cache");
+		cacheHeading.id = "ogt-cache-heading";
+		directoryCache.setAttribute("aria-labelledby", cacheHeading.id);
+		const cacheCount = element("p", "cache-count connection-status");
+		cacheCount.setAttribute("role", "status");
+		const clearCache = action("Clear directory cache", "Clear directory cache", "clear-directory-cache");
+		const cacheHelp = text("p", "connection-status", "All repositories. Keeps the current tree, reading positions, settings, Token and icon themes.");
+		const cacheStatus = element("p", "cache-status connection-status");
+		cacheStatus.setAttribute("role", "status");
+		directoryCache.append(cacheHeading, cacheCount, clearCache, cacheHelp, cacheStatus);
+		settingsPanel.append(directoryCache);
 		const authHeading = text("h2", "", "GitHub API authentication");
 		const identity = element("p", "identity");
 		const manageToken = action("Manage Token…", "Open Token configuration dialog");
@@ -2199,19 +2750,39 @@
 		const manageListeners = new Set();
 		const navigateListeners = new Set();
 		const visibleListeners = new Set();
-		let view = {
-			browsing: emptySnapshot(),
-			search: null
-		};
+		const model = new TreeViewModel();
 		let searchOpen = false;
-		let index = {
-			entries: new Map(),
-			children: new Map(),
-			state: "loading",
-			pending: 0
-		};
-		let context = null, contextKey = "", currentPath = "";
+		let context = null, contextKey = "";
 		let contextMessage = "", connectionMessage = "";
+		let cacheBusy = false, cacheCountMessage = "", cacheStatusMessage = "";
+		function renderDirectoryCache() {
+			cacheCount.textContent = renderText(cacheCountMessage);
+			cacheStatus.textContent = renderText(cacheStatusMessage);
+		}
+		async function refreshDirectoryCache(clear = false) {
+			if (cacheBusy) return;
+			cacheBusy = true;
+			clearCache.disabled = true;
+			cacheCountMessage = msg("Counting cached records…");
+			cacheStatusMessage = clear ? msg("Clearing directory cache…") : "";
+			renderDirectoryCache();
+			if (clear) try {
+				await clearDirectoryCache();
+				cacheStatusMessage = msg("Directory cache cleared.");
+			} catch {
+				cacheStatusMessage = msg("Cache cleanup failed. Check manager storage.");
+			}
+			try {
+				cacheCountMessage = msg("{count} cached records", { count: await countDirectoryCache() });
+			} catch {
+				cacheCountMessage = msg("Could not count directory cache. Check manager storage.");
+			}
+			cacheBusy = false;
+			if (!destroyed) {
+				clearCache.disabled = false;
+				renderDirectoryCache();
+			}
+		}
 		let auth = {
 			id: "anonymous",
 			login: null,
@@ -2221,6 +2792,7 @@
 			identity.textContent = auth.authenticated ? t("Token saved · @{login}", { login: auth.login || "" }) : t("No Token configured.");
 		}
 		function renderStatus() {
+			const index = model.index;
 			const state = index.state === "complete" ? t("Complete") : t("Index incomplete — {state}", { state: msg(index.state) });
 			status.textContent = contextMessage && index.state === "loading" ? renderText(contextMessage) : index.state === "empty" ? t("This repository is empty.") : index.state === "loading" ? t("Loading repository index…") : t("{count} paths · {state}", {
 				count: index.entries.size,
@@ -2244,22 +2816,15 @@
 				messageToken.hidden = !anonymousLimit;
 			}
 		}
-		let filtered = null;
-		let paths = [], expanded = new Set();
-		let positionEstablished = false;
-		let scrollFrame = 0, lastStart = -1, lastEnd = -1;
+		let scrollFrame = 0;
 		let searchTimer, resumeTimer;
-		const snapshot = () => view.search?.view || view.browsing;
 		function capture() {
 			if (!host.isConnected || settings.collapsed || viewport.hidden || !settingsPanel.hidden) return;
-			const current = snapshot();
-			if (current.anchorPath && !index.entries.has(current.anchorPath) && index.state !== "complete") return;
-			const row = Math.floor(viewport.scrollTop / rowHeight);
-			current.scrollTop = viewport.scrollTop;
-			current.anchorPath = paths[row] || null;
-			current.anchorOffset = viewport.scrollTop % rowHeight;
+			model.captureScroll(viewport.scrollTop);
 		}
 		function changed() {
+			if (!viewListeners.size) return;
+			const view = model.snapshot();
 			for (const listener of viewListeners) listener(view);
 		}
 		function renderSettingsToggle() {
@@ -2307,67 +2872,44 @@
 			updateLayout();
 			settingsChanged();
 		}
-		function renderWindow(force = false) {
-			if (settings.collapsed) return;
-			const start = Math.max(0, Math.floor(viewport.scrollTop / rowHeight) - 8);
-			const end = Math.min(paths.length, Math.ceil((viewport.scrollTop + (viewport.clientHeight || 480)) / rowHeight) + 8);
-			if (!force && start === lastStart && end === lastEnd) return;
-			lastStart = start;
-			lastEnd = end;
-			const focused = shadow.activeElement?.dataset.path;
-			const fragment = document.createDocumentFragment();
-			for (let i = start; i < end; i++) {
-				const path = paths[i], entry = index.entries.get(path);
-				const row = entry.type === "tree" ? button("", entry.name) : element("a");
-				row.className = "tree-row" + (path === currentPath ? " current" : "");
-				row.dataset.path = path;
-				const depth = path.split("/").length;
-				row.style.top = i * rowHeight + "px";
-				row.style.paddingLeft = 8 + (depth - 1) * 12 + "px";
-				row.setAttribute("role", "treeitem");
-				row.setAttribute("aria-level", String(depth));
-				row.setAttribute("aria-selected", String(path === currentPath));
-				row.title = path;
-				const guides = element("span", "indent-guides");
-				guides.setAttribute("aria-hidden", "true");
-				guides.style.width = (depth - 1) * 12 + "px";
-				row.append(guides);
-				const expander = element("span", "expander");
-				if (entry.type === "tree") expander.append(svgIcon(expanded.has(path) ? "down" : "right"));
-				const icon = fileIcon(entry, settings.iconTheme, expanded.has(path));
-				const name = element("span", "file-name", entry.name);
-				row.append(expander, icon, name);
-				if (entry.type === "tree") {
-					row.setAttribute("aria-expanded", String(expanded.has(path)));
-					row.addEventListener("click", () => toggle(path));
-				} else {
-					row.href = context ? entry.type === "commit" ? parentDirectoryUrl(context, path) : fileUrl(context, path) : "#";
-					if (entry.type === "commit") row.setAttribute("aria-label", t("{name} (submodule; open parent directory on GitHub)", { name: entry.name }));
-					const link = row;
-					link.addEventListener("click", (event) => {
-						capture();
-						if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-						event.preventDefault();
-						const href = link.href;
-						setCurrentPath(path);
-						changed();
-						for (const listener of navigateListeners) listener(href);
-						relayPageNavigation(href);
-					});
-				}
-				fragment.append(row);
+		const renderState = {
+			get index() {
+				return model.index;
+			},
+			get paths() {
+				return model.paths;
+			},
+			get expanded() {
+				return model.expanded;
+			},
+			get context() {
+				return context;
+			},
+			get currentPath() {
+				return model.currentPath;
+			},
+			get iconTheme() {
+				return settings.iconTheme;
 			}
-			canvas.replaceChildren(fragment);
-			if (focused) [...canvas.querySelectorAll("[data-path]")].find((el) => el.dataset.path === focused)?.focus({ preventScroll: true });
-			const visible = paths.slice(start, end);
-			for (const listener of visibleListeners) listener(visible);
+		};
+		const renderer = createTreeRenderer(viewport, canvas, shadow, {
+			capture,
+			toggle,
+			navigate(path, href) {
+				setCurrentPath(path);
+				changed();
+				for (const listener of navigateListeners) listener(href);
+				relayPageNavigation(href);
+			},
+			visible(paths) {
+				for (const listener of visibleListeners) listener(paths);
+			}
+		});
+		function renderWindow(force = false) {
+			if (!destroyed && !settings.collapsed) renderer.render(renderState, force);
 		}
 		function repaintIcons() {
-			if (settings.collapsed) return;
-			for (const row of canvas.children) {
-				const path = row.dataset.path;
-				row.querySelector(".file-icon")?.replaceWith(fileIcon(index.entries.get(path), settings.iconTheme, expanded.has(path)));
-			}
+			if (!destroyed && !settings.collapsed) renderer.repaintIcons(renderState);
 		}
 		function updateIcons() {
 			const theme = settings.iconTheme, generation = ++iconGeneration;
@@ -2383,116 +2925,67 @@
 			});
 		}
 		function restorePosition() {
-			const state = snapshot();
-			const anchor = state.anchorPath ? paths.indexOf(state.anchorPath) : -1;
-			viewport.scrollTop = anchor >= 0 ? anchor * rowHeight + state.anchorOffset : state.scrollTop;
+			viewport.scrollTop = model.scrollTop;
 		}
-		function rebuild(recompute = false) {
-			if (recompute) filtered = view.search ? filterTree(index, view.search.query) : null;
-			expanded = new Set(view.browsing.expanded);
-			if (view.search) {
-				for (const path of filtered?.autoExpanded || []) expanded.add(path);
-				for (const path of view.search.view.expanded) expanded.add(path);
-				for (const path of view.search.collapsed) expanded.delete(path);
-			}
-			paths = visiblePaths(index, filtered?.included || null, expanded);
-			canvas.style.height = paths.length * rowHeight + "px";
-			noResults.textContent = paths.length ? "" : view.search ? index.state === "complete" ? t("No matching paths.") : t("No loaded paths match. The index is incomplete.") : index.state === "complete" ? t("No files in this version.") : "";
-			noResults.hidden = !noResults.textContent || !settingsPanel.hidden;
-			restorePosition();
-			renderWindow(true);
+		function renderTree() {
+			measureSync("sidebar.renderTree", model.paths.length, () => {
+				const index = model.index;
+				canvas.style.height = model.paths.length * 24 + "px";
+				noResults.textContent = model.paths.length ? "" : model.searching ? index.state === "complete" ? t("No matching paths.") : t("No loaded paths match. The index is incomplete.") : index.state === "complete" ? t("No files in this version.") : "";
+				noResults.hidden = !noResults.textContent || !settingsPanel.hidden;
+				restorePosition();
+				renderWindow(true);
+			});
 		}
 		function toggle(path) {
 			capture();
-			if (view.search) {
-				const manual = new Set(view.search.view.expanded), closed = new Set(view.search.collapsed);
-				if (expanded.has(path)) {
-					manual.delete(path);
-					closed.add(path);
-				} else {
-					manual.add(path);
-					closed.delete(path);
-				}
-				view.search.view.expanded = [...manual];
-				view.search.collapsed = [...closed];
-			} else {
-				const open = new Set(view.browsing.expanded);
-				if (open.has(path)) open.delete(path);
-				else open.add(path);
-				view.browsing.expanded = [...open];
-			}
-			rebuild();
+			model.toggle(path);
+			renderTree();
 			changed();
 		}
 		function queryChanged() {
 			capture();
-			const query = search.value.trim();
-			if (!query) view.search = null;
-			else if (view.search) view.search.query = query;
-			else view.search = {
-				query,
-				view: emptySnapshot(),
-				collapsed: []
-			};
-			if (query) searchOpen = true;
+			model.setQuery(search.value.trim());
+			if (model.searching) searchOpen = true;
 			renderSearch();
-			rebuild(true);
-			changed();
-		}
-		function positionCurrent(reveal) {
-			if (reveal) {
-				setCollapsed(false);
-				showSettings(false);
-			}
-			capture();
-			clearTimeout(searchTimer);
-			view.search = null;
-			search.value = "";
-			if (reveal) searchOpen = false;
-			renderSearch();
-			view.browsing.expanded = [...new Set([...view.browsing.expanded, ...ancestors(currentPath)])];
-			rebuild(true);
-			const i = paths.indexOf(currentPath);
-			if (i >= 0) {
-				const top = Math.max(0, i * rowHeight - (viewport.clientHeight || 480) / 3);
-				view.browsing.scrollTop = top;
-				view.browsing.anchorPath = paths[Math.floor(top / rowHeight)] || null;
-				view.browsing.anchorOffset = top % rowHeight;
-				restorePosition();
-			}
-			renderWindow(true);
-			positionEstablished = true;
+			renderTree();
 			changed();
 		}
 		function setCurrentPath(path) {
-			currentPath = path;
-			if (!view.search) {
-				view.browsing.expanded = [...new Set([...view.browsing.expanded, ...ancestors(path)])];
-				rebuild();
-			} else renderWindow(true);
+			model.setCurrentPath(path);
+			if (!model.searching) renderTree();
+			else renderWindow(true);
 		}
 		function locateCurrent() {
-			positionCurrent(true);
+			setCollapsed(false);
+			showSettings(false);
+			capture();
+			clearTimeout(searchTimer);
+			model.locate(viewport.clientHeight);
+			search.value = "";
+			searchOpen = false;
+			renderSearch();
+			renderTree();
+			changed();
 		}
 		function setIndex(next) {
-			index = next;
-			if (next.state === "complete") {
-				const keep = (values) => values.filter((p) => index.entries.has(p));
-				view.browsing.expanded = keep(view.browsing.expanded);
-				if (view.search) {
-					view.search.view.expanded = keep(view.search.view.expanded);
-					view.search.collapsed = keep(view.search.collapsed);
+			measureSync("sidebar.setIndex", next.entries.size, () => {
+				const positioned = model.setIndex(next, viewport.clientHeight);
+				renderStatus();
+				clearTimeout(resumeTimer);
+				resume.hidden = !next.canResume;
+				resume.disabled = !!next.resumeAt && next.resumeAt > Date.now();
+				if (resume.disabled && next.resumeAt) resumeTimer = setTimeout(() => {
+					resume.disabled = false;
+				}, Math.min(2147483647, Math.max(0, next.resumeAt - Date.now())));
+				if (positioned) {
+					clearTimeout(searchTimer);
+					search.value = "";
+					renderSearch();
 				}
-			}
-			renderStatus();
-			clearTimeout(resumeTimer);
-			resume.hidden = !next.canResume;
-			resume.disabled = !!next.resumeAt && next.resumeAt > Date.now();
-			if (resume.disabled && next.resumeAt) resumeTimer = setTimeout(() => {
-				resume.disabled = false;
-			}, Math.min(2147483647, Math.max(0, next.resumeAt - Date.now())));
-			rebuild(true);
-			if (!positionEstablished && !view.search && currentPath && index.entries.has(currentPath)) positionCurrent(false);
+				renderTree();
+				if (positioned) changed();
+			});
 		}
 		search.addEventListener("input", () => {
 			clearTimeout(searchTimer);
@@ -2509,7 +3002,7 @@
 			event.preventDefault();
 			event.stopPropagation();
 			clearTimeout(searchTimer);
-			if (search.value || view.search) {
+			if (search.value || model.searching) {
 				search.value = "";
 				queryChanged();
 			} else {
@@ -2521,7 +3014,7 @@
 			if (settingsPanel.hidden && searchOpen && !search.value.trim()) {
 				clearTimeout(searchTimer);
 				search.value = "";
-				if (view.search) queryChanged();
+				if (model.searching) queryChanged();
 				setSearchOpen(false);
 				openSearch.focus();
 			} else focusSearch();
@@ -2530,7 +3023,10 @@
 		collapse.addEventListener("click", () => setCollapsed(true));
 		rail.addEventListener("click", () => setCollapsed(false));
 		function showSettings(open) {
-			if (open) capture();
+			if (open) {
+				capture();
+				refreshDirectoryCache();
+			}
 			settingsPanel.hidden = !open;
 			treeArea.hidden = open;
 			viewport.hidden = open;
@@ -2543,6 +3039,9 @@
 			}
 		}
 		openSettings.addEventListener("click", () => showSettings(settingsPanel.hidden !== false));
+		clearCache.addEventListener("click", () => {
+			refreshDirectoryCache(true);
+		});
 		shortcuts.addEventListener("change", () => {
 			settings.shortcutsEnabled = shortcuts.checked;
 			settingsChanged();
@@ -2611,9 +3110,10 @@
 			renderSettingsToggle();
 			renderStatus();
 			renderAuth();
+			renderDirectoryCache();
 			connectionStatus.textContent = renderText(connectionMessage);
 			iconThemeStatus.textContent = renderText(iconThemeMessage);
-			rebuild();
+			renderTree();
 		});
 		renderSettingsToggle();
 		renderAuth();
@@ -2636,18 +3136,13 @@
 					if (key !== contextKey) {
 						clearTimeout(searchTimer);
 						contextKey = key;
-						view = {
-							browsing: emptySnapshot(),
-							search: null
-						};
+						model.reset();
 						search.value = "";
 						searchOpen = false;
 						renderSearch();
-						filtered = null;
-						positionEstablished = false;
 					}
 					context = state.context;
-					currentPath = context.path;
+					model.setCurrentPath(context.path, false);
 				} else context = null;
 				const repo = state.kind === "code" ? state.context : state.kind === "empty" ? state : null;
 				owner.hidden = separator.hidden = !repo;
@@ -2684,15 +3179,14 @@
 			locateCurrent,
 			getView() {
 				capture();
-				return structuredClone(view);
+				return model.snapshot();
 			},
 			restoreView(state) {
-				view = structuredClone(state);
-				search.value = view.search?.query || "";
-				searchOpen = !!view.search;
+				model.restore(state);
+				search.value = model.query;
+				searchOpen = model.searching;
 				renderSearch();
-				positionEstablished = true;
-				rebuild(true);
+				renderTree();
 			},
 			onViewChange: (listener) => subscribe(viewListeners, listener),
 			onSettingsChange: (listener) => subscribe(settingsListeners, listener),
@@ -2728,7 +3222,7 @@
 			}
 		};
 	}
-	var safeMessage = (error) => error instanceof ApiError || error instanceof StorageLimitError ? error.detail : msg("The operation failed. Check the network and userscript manager storage permissions.");
+	var safeMessage = (error) => error instanceof ApiError ? error.detail : msg("The operation failed. Check the network and userscript manager storage permissions.");
 	function mountNavigationProgress() {
 		const style = document.createElement("style");
 		style.textContent = "#opsgittrees-progress { position:fixed; top:0; left:0; right:0; z-index:2147483647; height:3px; overflow:hidden; pointer-events:none; background:transparent; } #opsgittrees-progress::after { content:\"\"; position:absolute; inset:0 auto 0 0; width:var(--ogt-progress-width,12%); background:var(--fgColor-accent,var(--color-accent-fg,#0969da)); box-shadow:0 0 8px var(--fgColor-accent,var(--color-accent-fg,#0969da)); transition:width 180ms ease-out; } #opsgittrees-progress[data-state=done]::after { width:100%; } @media (prefers-reduced-motion:reduce) { #opsgittrees-progress::after { transition:none; } }";
@@ -2779,15 +3273,17 @@
 		}
 	}
 	async function startApplication() {
-		let settings = await readSettings();
-		setLanguage(settings.language);
-		let auth = await readAuthScope();
+		recordPerformanceTiming("application.startSinceNavigation", performance.now());
+		const initialUrl = location.href, initialPage = readInitialPage(document, new URL(initialUrl));
 		let sidebar = null, active = null;
+		const settings = await createSettingsController((next) => {
+			setLanguage(next.language);
+			sidebar?.setSettings(next);
+		}, () => notice(msg("Settings could not be saved.")));
+		let auth = await readAuthScope();
+		let firstPage = await initialPage;
 		let generation = 0, lastUrl = "", verifiedUrl = "", stopped = false;
 		let resolving = new AbortController();
-		let saveTimer, settingsTimer;
-		let pendingSettings = {};
-		let writingSettings = false;
 		let authenticatedClient = null;
 		const anonymousClient = createGitHubClient(null);
 		const navigationProgress = mountNavigationProgress();
@@ -2803,36 +3299,11 @@
 			});
 		}
 		const credentials = createCredentialManager(notice, checkConnection);
-		function flushSettings() {
-			clearTimeout(settingsTimer);
-			if (writingSettings || !Object.keys(pendingSettings).length) return;
-			const changes = { ...pendingSettings };
-			writingSettings = true;
-			writeSettings(changes).catch(() => {
-				if (!stopped) notice(msg("Settings could not be saved."));
-			}).finally(() => {
-				for (const key of Object.keys(changes)) if (pendingSettings[key] === changes[key]) delete pendingSettings[key];
-				writingSettings = false;
-				flushSettings();
-			});
-		}
-		function applySettings(next) {
-			settings = next;
-			setLanguage(next.language);
-			sidebar?.setSettings(next);
-		}
 		function flushView() {
-			clearTimeout(saveTimer);
-			if (!active || !sidebar) return;
-			const current = active, view = sidebar.getView();
-			writeView(current.context, current.scope, view).catch((error) => {
-				if (!isAbortError(error) && active === current) sidebar?.setConnectionStatus(msg("Reading position could not be saved. Check manager storage."));
-			});
+			active?.saveView();
 		}
 		function detach(save = true) {
-			if (save) flushView();
-			else clearTimeout(saveTimer);
-			active?.controller.abort();
+			active?.stop(save);
 			active = null;
 			sidebar?.destroy();
 			sidebar = null;
@@ -2842,30 +3313,16 @@
 				sidebar.reconnect();
 				return sidebar;
 			}
-			const handle = mountSidebar(settings);
+			const handle = mountSidebar(settings.current);
 			sidebar = handle;
 			handle.setAuth(auth);
-			handle.onViewChange(() => {
-				clearTimeout(saveTimer);
-				saveTimer = setTimeout(flushView, 300);
-			});
-			handle.onSettingsChange((next) => {
-				const immediate = settings.shortcutsEnabled !== next.shortcutsEnabled || settings.language !== next.language || settings.iconTheme !== next.iconTheme;
-				if (settings.collapsed !== next.collapsed) pendingSettings.collapsed = next.collapsed;
-				if (settings.width !== next.width) pendingSettings.width = next.width;
-				if (settings.shortcutsEnabled !== next.shortcutsEnabled) pendingSettings.shortcutsEnabled = next.shortcutsEnabled;
-				if (settings.language !== next.language) pendingSettings.language = next.language;
-				if (settings.iconTheme !== next.iconTheme) pendingSettings.iconTheme = next.iconTheme;
-				applySettings(next);
-				clearTimeout(settingsTimer);
-				if (immediate) flushSettings();
-				else settingsTimer = setTimeout(flushSettings, 300);
-			});
+			handle.onViewChange(() => active?.scheduleViewSave());
+			handle.onSettingsChange((next) => settings.change(next));
 			handle.onResumePreload(() => {
-				if (active?.preload) active.preload.resume();
+				if (active?.preload) active.resume();
 				else navigate(true);
 			});
-			handle.onVisiblePaths((paths) => active?.preload?.prioritize(paths));
+			handle.onVisiblePaths((paths) => active?.prioritize(paths));
 			handle.onNavigate((href) => {
 				if (href !== location.href) navigationProgress.start();
 			});
@@ -2902,7 +3359,8 @@
 			resolving = new AbortController();
 			const signal = resolving.signal;
 			verifiedUrl = "";
-			let page = readPage(document, url);
+			let page = firstPage && url.href === initialUrl ? firstPage : readPage(document, url);
+			firstPage = null;
 			if (page.kind === "outside") {
 				navigationProgress.finish();
 				detach();
@@ -2924,16 +3382,13 @@
 			}
 			try {
 				if (page.kind === "unresolved") {
-					page = await resolvePage(document, url, signal);
+					page = await measureAsync("page.context.resolve", 0, () => resolvePage(document, url, signal));
 					if (!live(ticket)) return;
 					if (page.kind === "unresolved" || page.kind === "outside") throw new ApiError("invalid", msg("GitHub page context is not recognized. No branch or commit was guessed."));
 				}
 				verifiedUrl = url.href;
-				if (page.kind === "code" && active && (active.preload || active.index) && active.context.owner === page.context.owner && active.context.repo === page.context.repo && active.context.refKind === page.context.refKind && active.context.refName === page.context.refName && active.context.commitSha === page.context.commitSha && !force) {
-					active.context = {
-						...active.context,
-						...page.context
-					};
+				if (page.kind === "code" && active && (active.preload || active.index) && active.matches(page.context) && !force) {
+					active.updatePage(page.context);
 					handle.setContext(page);
 					if (retainedView) handle.restoreView(retainedView);
 					if (active.index) handle.setIndex(active.index);
@@ -2953,7 +3408,7 @@
 				const client = scope.authenticated ? await authClient(scope) : anonymousClient;
 				const repository = (pageOwner + "/" + pageRepo).toLowerCase();
 				const hinted = page.kind === "code" && page.publicRepoId && !distrusted.has(repository) ? page.publicRepoId : 0;
-				const verification = client.getRepository(pageOwner, pageRepo, signal);
+				const verification = measureAsync("api.repository.wait", 0, () => client.getRepository(pageOwner, pageRepo, signal));
 				if (hinted) verification.then((actual) => {
 					if (actual.repoId !== hinted || actual.visibility !== "public") distrust(repository, hinted, ticket);
 				}, (error) => {
@@ -2978,15 +3433,16 @@
 					navigationProgress.finish();
 					return;
 				}
+				const pageContext = page.context;
 				const commit = {
-					...page.context,
+					...pageContext,
 					...metadata
 				};
 				let rootTreeSha = null;
-				let cacheWarning;
+				let cacheWarning, setCacheWarning;
 				if (metadata.visibility === "public") {
 					try {
-						rootTreeSha = await readCommitTree(commit, scope);
+						rootTreeSha = await measureAsync("cache.commit.read", 0, () => readCommitTree(commit, scope));
 					} catch (error) {
 						if (!live(ticket) || signal.aborted || isAbortError(error)) return;
 						cacheWarning = msg("Persistent cache unavailable; index remains usable in memory.");
@@ -2996,83 +3452,49 @@
 				const context = rootTreeSha ? {
 					...commit,
 					rootTreeSha
-				} : await client.resolveTree(page.context, metadata, signal);
+				} : await measureAsync("api.commit.resolve", 0, () => client.resolveTree(pageContext, metadata, signal));
 				if (!live(ticket) || signal.aborted) return;
 				if (metadata.visibility !== "public") {
 					const checked = await readAuthScope();
 					if (!live(ticket) || signal.aborted || checked.id !== scope.id || !checked.authenticated) return;
 				}
-				if (metadata.visibility === "public" && !rootTreeSha) writeCommitTree(context, scope).catch((error) => {
-					if (!isAbortError(error)) cacheWarning = error instanceof StorageLimitError ? error.detail : msg("Persistent cache unavailable; index remains usable in memory.");
+				if (metadata.visibility === "public" && !rootTreeSha) measureAsync("cache.commit.write", 0, () => writeCommitTree(context, scope)).catch((error) => {
+					if (!isAbortError(error)) {
+						cacheWarning = msg("Persistent cache unavailable; index remains usable in memory.");
+						setCacheWarning?.(cacheWarning);
+					}
 				});
-				const controller = new AbortController();
-				const current = {
+				const key = memoryKey(context, scope), cached = memory.get(key);
+				let current;
+				current = new RepositorySession({
 					context,
 					scope,
 					client,
-					controller
-				};
-				active = current;
-				let saved = null;
-				try {
-					saved = await readView(context, scope);
-				} catch (error) {
-					if (!live(ticket) || active !== current || isAbortError(error)) return;
-					cacheWarning = msg("Persistent cache unavailable; index remains usable in memory.");
-				}
-				if (!live(ticket) || active !== current) return;
-				if (saved) handle.restoreView(saved);
-				const display = (view) => view.reason || !cacheWarning ? view : {
-					...view,
-					reason: cacheWarning
-				};
-				const key = memoryKey(context, scope);
-				const cached = memory.get(key);
-				if (context.visibility !== "public" && !isAuthScopeCurrent(scope)) {
-					controller.abort();
-					return;
-				}
-				if (!live(ticket) || active !== current) return;
-				if (cached) {
-					current.index = display(cached);
-					memory.delete(key);
-					memory.set(key, cached);
-					while (memory.size > 2) memory.delete(memory.keys().next().value);
-					handle.setIndex(current.index);
-					handle.setCurrentPath(context.path);
-					return;
-				}
-				handle.setCurrentPath(context.path);
-				let frame = 0;
-				const render = () => {
-					frame = 0;
-					if (!controller.signal.aborted && active === current && current.index && verifiedUrl === location.href) handle.setIndex(current.index);
-				};
-				controller.signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
-				current.preload = startPreload(context, scope, client, (view) => {
-					if (controller.signal.aborted || active !== current || stopped) return;
-					current.index = display(view);
-					if (!frame) frame = requestAnimationFrame(render);
-					if (view.state === "complete") {
+					sidebar: handle,
+					cacheWarning,
+					isCurrent: () => live(ticket) && active === current,
+					canRender: () => verifiedUrl === location.href,
+					onComplete(view) {
 						memory.delete(key);
 						memory.set(key, view);
 						while (memory.size > 2) memory.delete(memory.keys().next().value);
-					} else if (view.state === "failed" && !view.canResume && context.visibility !== "public") {
-						controller.abort();
-						current.index = void 0;
-						handle.setIndex({
-							entries: new Map(),
-							children: new Map(),
-							state: "failed",
-							pending: 0,
-							reason: view.reason
-						});
+					},
+					onPrivateFailure() {
 						memory.delete(key);
 					}
-				}, controller.signal);
+				});
+				setCacheWarning = (message) => current.setCacheWarning(message);
+				active = current;
+				await current.start(cached);
+				if (!live(ticket) || active !== current) return;
+				if (cached) {
+					memory.delete(key);
+					memory.set(key, cached);
+					while (memory.size > 2) memory.delete(memory.keys().next().value);
+				}
 			} catch (error) {
 				if (!live(ticket) || isAbortError(error)) return;
-				active?.controller.abort();
+				active?.stop(false);
 				active = null;
 				const canResume = error instanceof ApiError && (error.kind === "network" || error.kind === "rate");
 				handle.setIndex({
@@ -3115,10 +3537,6 @@
 		const stopAuth = observeAuthScope((scope) => {
 			authorizationChanged(scope).catch(() => notice(msg("Authorization changed; private data stopped. Storage cleanup failed.")));
 		});
-		const stopSettings = observeSettings((next) => applySettings({
-			...next,
-			...pendingSettings
-		}));
 		const menuCommands = [["OpsGitTrees: Manage Token…", credentials.open], ["OpsGitTrees: Open file navigation", () => {
 			if (sidebar) sidebar.setCollapsed(false);
 			else navigate(true);
@@ -3136,10 +3554,10 @@
 		const stopLanguage = observeLanguage(updateMenus);
 		updateMenus();
 		const shortcut = (event) => {
-			if (!sidebar || !settings.shortcutsEnabled || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.repeat) return;
+			if (!sidebar || !settings.current.shortcutsEnabled || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.repeat) return;
 			if (event.composedPath().some((target) => target instanceof HTMLElement && (target.matches("input,textarea,select,[role=\"textbox\"]") || target.isContentEditable))) return;
 			if (event.code === "KeyO") {
-				sidebar.setCollapsed(!settings.collapsed);
+				sidebar.setCollapsed(!settings.current.collapsed);
 				event.preventDefault();
 			}
 			if (event.code === "KeyF") {
@@ -3150,7 +3568,7 @@
 		const pageHide = () => {
 			credentials.close();
 			flushView();
-			flushSettings();
+			settings.flush();
 		};
 		window.addEventListener("keydown", shortcut);
 		window.addEventListener("pagehide", pageHide);
@@ -3183,12 +3601,7 @@
 		const stopPage = observePage(() => {
 			navigate();
 		});
-		applySettings({
-			...await readSettings(),
-			...pendingSettings
-		});
 		await navigate();
-		purgePrivateData().catch(() => notice(msg("Cache cleanup failed. Check manager storage.")));
 		return { stop() {
 			stopped = true;
 			generation++;
@@ -3201,10 +3614,9 @@
 			navigationProgress.destroy();
 			stopPage();
 			stopAuth();
-			stopSettings();
+			settings.stop();
 			stopLanguage();
 			updateMenus();
-			flushSettings();
 			window.removeEventListener("keydown", shortcut);
 			window.removeEventListener("pagehide", pageHide);
 		} };

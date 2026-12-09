@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { clearToken, configureToken, readAuthScope } from '../src/credentials';
-import { purgePrivateData, readCommitTree, readSettings, readTreeBlock, readView, StorageLimitError, writeCommitTree, writeSettings, writeTreeBlock, writeView } from '../src/storage';
-import { TreeIndex } from '../src/tree-index';
+import { clearDirectoryCache, countDirectoryCache, purgePrivateData, readCommitTree, readTreeBlock, readView, writeCommitTree, writeTreeBlock, writeView } from '../src/storage/repository-store';
+import { readSettings, writeSettings } from '../src/settings';
 import type { TreeResponse, ViewState } from '../src/types';
 import { context, entry, sha } from './fixtures';
 import { deferred, GM, setHttpHandler, values } from './gm';
@@ -87,12 +87,11 @@ it('privateCacheRequiresCurrentScope', async () => {
   expect(await readCommitTree(privateContext, next)).toBe(context.rootTreeSha);
   expect(await readTreeBlock(privateContext, next, context.rootTreeSha, true)).toEqual({ kind: 'response', response });
   expect(await readTreeBlock(privateContext, next, sha(4), true)).toEqual({ kind: 'split' });
-  expect(values.has(currentLegacyKey)).toBe(false); expect(await readView(privateContext, next)).toEqual(state);
+  expect(values.has(currentLegacyKey)).toBe(true); expect(await readView(privateContext, next)).toEqual(state);
   expect(await readCommitTree(context, next)).toBe(context.rootTreeSha);
   expect(await readTreeBlock(context, next, context.rootTreeSha, true)).toEqual({ kind: 'response', response });
   expect(await readTreeBlock(context, next, sha(4), true)).toEqual({ kind: 'split' });
-  expect(values.has(legacyTreeKey())).toBe(false);
-  await purgePrivateData();
+  expect(values.has(legacyTreeKey())).toBe(true);
 });
 it('visibilityChangeStopsPublicReuse', async () => {
   const scope = await authorize(); await writeCommitTree(context, scope); await writeTreeBlock(context, scope, context.rootTreeSha, true, response);
@@ -132,37 +131,6 @@ it.each(['commit', 'response'] as const)('rejected GM writes are not reported as
   vi.spyOn(GM, 'setValue').mockRejectedValueOnce(failure);
   await expect(kind === 'commit' ? writeCommitTree(context, scope) : writeTreeBlock(context, scope, context.rootTreeSha, true, response)).rejects.toBe(failure);
   expect(await readCommitTree(context, scope)).toBeNull(); expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toBeNull();
-});
-it('evicts ordinary records before recovery skeletons within the combined budget', async () => {
-  const scope = await readAuthScope();
-  const oldOrdinary = { sha: sha(4), truncated: false, tree: [entry('x'.repeat(4 * 1024 * 1024), 'blob', 4)] };
-  const retainedOrdinary = { sha: sha(5), truncated: false, tree: [entry('y'.repeat(4 * 1024 * 1024), 'blob', 5)] };
-  values.set(blockKey('public', sha(4)), JSON.stringify({ ...responseRecord(), usedAt: 1, treeSha: sha(4), response: oldOrdinary }));
-  values.set(blockKey('public', sha(5)), JSON.stringify({ ...responseRecord(), usedAt: 2, treeSha: sha(5), response: retainedOrdinary }));
-  values.set(commitKey(), JSON.stringify({ schema: 2, kind: 'commit', repoId: context.repoId, scope: 'public', private: false, usedAt: 3, commitSha: context.commitSha, treeSha: context.rootTreeSha }));
-  const state: ViewState = { browsing: { expanded: ['docs'], scrollTop: 12, anchorPath: 'docs', anchorOffset: 0 }, search: null };
-  values.set('ogt:data:v1:' + JSON.stringify(['view', context.repoId, context.refKind, context.refName, 'public']), JSON.stringify({ schema: 1, scope: 'public', private: false, usedAt: 4, view: state }));
-  values.set(blockKey('public', sha(6)), JSON.stringify({ ...splitRecord('public', sha(6)), usedAt: 0 }));
-  await purgePrivateData();
-  expect(await readTreeBlock(context, scope, sha(4), true)).toBeNull();
-  expect(await readTreeBlock(context, scope, sha(5), true)).toEqual({ kind: 'response', response: retainedOrdinary });
-  expect(await readCommitTree(context, scope)).toBe(context.rootTreeSha);
-  expect(await readView(context, scope)).toEqual(state);
-  expect(await readTreeBlock(context, scope, sha(6), true)).toEqual({ kind: 'split' });
-  const bytes = [...values.entries()].reduce((size, [key, value]) => {
-    if (!key.startsWith(cachePrefix) && !key.startsWith('ogt:data:v1:')) return size;
-    return size + new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value)).byteLength;
-  }, 0);
-  expect(bytes).toBeLessThanOrEqual(16 * 1024 * 1024);
-});
-
-it('single directory records use the total application budget', async () => {
-  const scope = await readAuthScope(); const entries = [entry('x'.repeat(3 * 1024 * 1024))];
-  await writeTreeBlock(context, scope, context.rootTreeSha, true, { ...response, tree: entries });
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toEqual({ kind: 'response', response: { ...response, tree: entries } });
-  const oversized = [entry('x'.repeat(9 * 1024 * 1024))];
-  await expect(writeTreeBlock(context, scope, context.rootTreeSha, true, { ...response, tree: oversized })).rejects.toBeInstanceOf(StorageLimitError);
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toEqual({ kind: 'response', response: { ...response, tree: entries } });
 });
 it('reading state stays isolated by branch and includes both snapshots', async () => {
   const scope = await readAuthScope();
@@ -208,72 +176,6 @@ it('page-exit view persistence submits synchronously even while the storage lock
   } finally { release.resolve(); await Promise.all([holder, writing]); }
   expect(await readView(context, scope)).toEqual(state);
 });
-it('evictionPreservesRecoverySkeleton', async () => {
-  const scope = await readAuthScope(); await purgePrivateData();
-  vi.spyOn(Date, 'now').mockReturnValue(1000);
-  const partial: TreeResponse = { ...response, truncated: true, tree: [entry('ready.ts'), entry('界'.repeat(2 * 1024 * 1024))] };
-  const listing: TreeResponse = { ...response, tree: [entry('a', 'tree', 4), entry('missing', 'tree', 5)] };
-  const child: TreeResponse = { sha: sha(4), truncated: false, tree: [entry('done.ts')] };
-  const ordinary: TreeResponse = { sha: sha(6), truncated: false, tree: [entry('x'.repeat(3 * 1024 * 1024))] };
-  const index = new TreeIndex(); index.add(partial.tree); const paths = [...index.view('partial').entries.keys()];
-  values.set(blockKey(), JSON.stringify({ ...responseRecord(), usedAt: 0, response: partial }));
-  values.set(blockKey('public', context.rootTreeSha, false), JSON.stringify({ ...responseRecord(), usedAt: 1, recursive: false, response: listing }));
-  values.set(blockKey('public', sha(4)), JSON.stringify({ ...responseRecord(), usedAt: 4, treeSha: sha(4), response: child }));
-  values.set(blockKey('public', sha(6)), JSON.stringify({ ...responseRecord(), usedAt: 1, treeSha: sha(6), response: ordinary }));
-  await purgePrivateData();
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toEqual({ kind: 'split' });
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, false)).toEqual({ kind: 'response', response: listing });
-  expect(await readTreeBlock(context, scope, sha(4), true)).toEqual({ kind: 'response', response: child });
-  expect([...index.view('partial').entries.keys()]).toEqual(paths);
-  const raw = values.get(blockKey('public', sha(6)));
-  const state: ViewState = { browsing: { expanded: ['z'.repeat(3 * 1024 * 1024)], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null };
-  values.set('ogt:data:v1:' + JSON.stringify(['tree', context.repoId, context.rootTreeSha, 'public']), JSON.stringify({ schema: 1, scope: 'public', private: false, usedAt: 2, entries: [entry('z'.repeat(1.5 * 1024 * 1024))] }));
-  values.set('ogt:data:v1:' + JSON.stringify(['view', context.repoId, context.refKind, context.refName, 'public']), JSON.stringify({ schema: 1, scope: 'public', private: false, usedAt: 3, view: state }));
-  expect(await readTreeBlock(context, scope, sha(6), true)).toEqual({ kind: 'response', response: ordinary });
-  expect(values.get(blockKey('public', sha(6)))).toBe(raw);
-  await writeTreeBlock(context, scope, sha(8), true, { ...ordinary, sha: sha(8) });
-  expect(values.has(legacyTreeKey())).toBe(false); expect(await readView(context, scope)).toEqual(state);
-  expect(await readTreeBlock(context, scope, sha(6), true)).toEqual({ kind: 'response', response: ordinary });
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toEqual({ kind: 'split' });
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, false)).toEqual({ kind: 'response', response: listing });
-  expect(await readTreeBlock(context, scope, sha(4), true)).toEqual({ kind: 'response', response: child });
-  values.clear(); await purgePrivateData();
-  const largeListing: TreeResponse = { ...response, tree: [entry('y'.repeat(5 * 1024 * 1024))] };
-  values.set(blockKey(), JSON.stringify({ ...splitRecord('public', context.rootTreeSha), usedAt: 0 }));
-  values.set(blockKey('public', context.rootTreeSha, false), JSON.stringify({ ...responseRecord(), usedAt: 1, recursive: false, response: largeListing }));
-  values.set(blockKey('public', sha(9), false), JSON.stringify({ ...responseRecord(), usedAt: 2, treeSha: sha(9), recursive: false, response: { ...largeListing, sha: sha(9) } }));
-  await purgePrivateData();
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toBeNull();
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, false)).toBeNull();
-  expect(await readTreeBlock(context, scope, sha(9), false)).toEqual({ kind: 'response', response: { ...largeListing, sha: sha(9) } });
-  const bytes = [...values.entries()].reduce((size, [key, value]) => key.startsWith(cachePrefix) ? size + new TextEncoder().encode(value as string).byteLength : size, 0);
-  expect(bytes).toBeLessThanOrEqual(16 * 1024 * 1024);
-});
-it.each([
-  ['missing', false], ['wrong scope', false], ['wrong repository', false], ['corrupt', false], ['split', false], ['cycle', false],
-  ['complete recursive', true], ['complete enumeration', true],
-  ['truncated enumeration', false],
-] as const)('splitRequiresCachedCoverage: %s', async (kind, covered) => {
-  const scope = await authorize();
-  const partial: TreeResponse = { ...response, truncated: true };
-  await writeTreeBlock(context, scope, context.rootTreeSha, true, partial);
-  await writeTreeBlock(context, scope, context.rootTreeSha, false, { ...response, tree: [entry('child', 'tree', 4)] });
-  const child: TreeResponse = { sha: sha(4), truncated: false, tree: [] };
-  const fixture = { ...responseRecord(), treeSha: sha(4), response: child };
-  if (kind === 'wrong scope') values.set(blockKey(scope.id, sha(4)), JSON.stringify({ ...fixture, scope: scope.id, private: true }));
-  else if (kind === 'wrong repository') values.set(cachePrefix + JSON.stringify(['tree', 2, sha(4), true, 'public']), JSON.stringify({ ...fixture, repoId: 2 }));
-  else if (kind === 'corrupt') values.set(blockKey('public', sha(4)), JSON.stringify({ ...fixture, response: { ...child, tree: [entry('../bad.ts')] } }));
-  else if (kind === 'split') values.set(blockKey('public', sha(4)), JSON.stringify(splitRecord('public', sha(4))));
-  else if (kind === 'cycle') values.set(blockKey('public', sha(4), false), JSON.stringify({ ...fixture, recursive: false, response: { ...child, tree: [entry('loop', 'tree', 4)] } }));
-  else if (kind === 'truncated enumeration') values.set(blockKey('public', sha(4), false), JSON.stringify({ ...fixture, recursive: false, response: { ...child, truncated: true } }));
-  else if (kind === 'complete recursive') values.set(blockKey('public', sha(4)), JSON.stringify(fixture));
-  else if (kind === 'complete enumeration') {
-    values.set(blockKey('public', sha(4), false), JSON.stringify({ ...fixture, recursive: false, response: { ...child, tree: [entry('leaf', 'tree', 5)] } }));
-    values.set(blockKey('public', sha(5)), JSON.stringify({ ...fixture, treeSha: sha(5), response: { ...child, sha: sha(5) } }));
-  }
-  await purgePrivateData();
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toEqual(covered ? { kind: 'split' } : { kind: 'response', response: partial });
-});
 it('latePartialWritesKeepStrongerBlocks', async () => {
   const scope = await readAuthScope(); const partial: TreeResponse = { ...response, truncated: true, tree: [entry('late.ts')] };
   for (const recursive of [true, false]) {
@@ -287,49 +189,123 @@ it('latePartialWritesKeepStrongerBlocks', async () => {
   await writeTreeBlock(context, scope, context.rootTreeSha, true, response);
   expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toEqual({ kind: 'response', response });
 });
-it('legacyEvictionLeavesV2Untouched', async () => {
-  const scope = await authorize(); const state: ViewState = { browsing: { expanded: ['docs'], scrollTop: 12, anchorPath: null, anchorOffset: 0 }, search: null };
-  values.set(legacyTreeKey(), JSON.stringify({ schema: 1, scope: 'public', private: false, usedAt: 1, entries: [entry('legacy.ts')] })); await writeView(context, scope, state);
-  await writeSettings({ width: 320 }); await writeCommitTree(context, scope); await writeTreeBlock(context, scope, context.rootTreeSha, true, response);
-  values.set(blockKey('public', sha(4)), JSON.stringify(splitRecord('public')));
-  await purgePrivateData();
-  expect(values.has(legacyTreeKey())).toBe(false); expect(await readView(context, scope)).toEqual(state);
-  for (const key of await GM.listValues()) if (key.startsWith('ogt:data:v1:')) await GM.deleteValue(key);
-  expect(await readCommitTree(context, scope)).toBe(context.rootTreeSha);
-  expect(await readTreeBlock(context, scope, context.rootTreeSha, true)).toEqual({ kind: 'response', response });
-  expect(await readTreeBlock(context, scope, sha(4), true)).toEqual({ kind: 'split' });
-  expect((await readAuthScope()).id).toBe(scope.id); expect((await readSettings()).width).toBe(320);
-});
-it('upgradeCleanupKeepsViewsAndPreferences', async () => {
+it('purges only stale private cache scopes without reading public or current records', async () => {
   const scope = await authorize();
   const state: ViewState = { browsing: { expanded: ['docs'], scrollTop: 42, anchorPath: 'docs', anchorOffset: 3 }, search: null };
   await writeView(context, scope, state); await writeView(privateContext, scope, state);
   await writeSettings({ width: 340, language: 'zh-CN' });
   await writeCommitTree(context, scope); await writeTreeBlock(context, scope, context.rootTreeSha, true, response);
-  const legacy = { schema: 1, scope: 'public', private: false, usedAt: 1, entries: [entry('legacy.ts')] };
-  const preserved = new Map(values);
-  preserved.set('ogt:data:v1:not-json', '{');
-  preserved.set(legacyTreeKey('public', 'bad-sha'), JSON.stringify(legacy));
-  preserved.set(legacyTreeKey('public', sha(7)), JSON.stringify({ ...legacy, entries: [entry('../unsafe.ts')] }));
-  preserved.set(legacyTreeKey('public', sha(8)), JSON.stringify({ ...legacy, scope: 'other' }));
-  preserved.set('ogt:data:v1:' + JSON.stringify(['other', context.repoId, context.rootTreeSha, 'public']), JSON.stringify(legacy));
-  preserved.set('unrelated', 'untouched');
-  for (const [key, value] of preserved) values.set(key, value);
-  values.set(legacyTreeKey(), JSON.stringify(legacy));
-  values.set(legacyTreeKey(scope.id), JSON.stringify({ ...legacy, scope: scope.id, private: true }));
-  await purgePrivateData();
-  expect(values.has(legacyTreeKey())).toBe(false); expect(values.has(legacyTreeKey(scope.id))).toBe(false);
-  for (const [key, value] of preserved) expect(values.get(key), key).toEqual(value);
+  await writeCommitTree(privateContext, scope); await writeTreeBlock(privateContext, scope, context.rootTreeSha, true, response);
+  const legacy = (recordScope: string) => JSON.stringify({ schema: 1, scope: recordScope, private: recordScope !== 'public', usedAt: 1, entries: [entry('legacy.ts')] });
+  const currentLegacyKey = legacyTreeKey(scope.id);
+  const staleLegacyKey = legacyTreeKey('stale-scope', sha(4));
+  const staleViewKey = 'ogt:data:v1:' + JSON.stringify(['view', context.repoId, context.refKind, context.refName, 'stale-scope']);
+  const staleV2Key = cachePrefix + JSON.stringify(['tree', context.repoId, sha(5), true, 'stale-scope']);
+  values.set(legacyTreeKey(), legacy('public'));
+  values.set(currentLegacyKey, legacy(scope.id));
+  values.set(staleLegacyKey, legacy('stale-scope'));
+  values.set(staleViewKey, JSON.stringify({ schema: 1, scope: 'stale-scope', private: true, usedAt: 1, view: state }));
+  values.set(staleV2Key, 'stale private payload');
+  const publicViewKey = 'ogt:data:v1:' + JSON.stringify(['view', context.repoId, context.refKind, context.refName, 'public']);
+  values.set('ogt:icons:v1:material', { text: 'icon data' });
+  const token = values.get('ogt:credentials:v1');
+  const getValue = vi.spyOn(GM, 'getValue');
+  try {
+    await purgePrivateData();
+    const inspectedKeys = getValue.mock.calls.map(([key]) => key);
+    for (const key of [staleLegacyKey, staleViewKey, staleV2Key]) expect(inspectedKeys).toContain(key);
+    for (const key of [commitKey(), blockKey(), commitKey(scope.id), blockKey(scope.id), currentLegacyKey, publicViewKey]) expect(inspectedKeys).not.toContain(key);
+  } finally { getValue.mockRestore(); }
+  expect(values.has(staleLegacyKey)).toBe(false); expect(values.has(staleViewKey)).toBe(false); expect(values.has(staleV2Key)).toBe(false);
+  expect(values.has(legacyTreeKey())).toBe(true); expect(values.has(currentLegacyKey)).toBe(true);
   expect(await readView(context, scope)).toEqual(state); expect(await readView(privateContext, scope)).toEqual(state);
-  const key = legacyTreeKey('public', sha(6)), original = JSON.stringify(legacy);
-  const replacement = JSON.stringify({ ...legacy, usedAt: 2, entries: [entry('replacement.ts')] });
-  values.set(key, original);
-  const get = GM.getValue; let scanned = false;
-  vi.spyOn(GM, 'getValue').mockImplementation(async (name, fallback) => {
-    if (name === key && !scanned) { scanned = true; values.set(key, replacement); return original as never; }
-    return get(name, fallback);
+  expect((await readSettings()).width).toBe(340); expect(values.get('ogt:credentials:v1')).toEqual(token);
+  expect(values.has('ogt:icons:v1:material')).toBe(true);
+});
+it('counts directory cache keys without reading record payloads', async () => {
+  values.set(commitKey(), 'commit payload');
+  values.set(blockKey(), 'tree payload');
+  values.set(cachePrefix + 'malformed-key', 'ignored content');
+  values.set(legacyTreeKey(), 'legacy payload');
+  values.set('ogt:data:v1:' + JSON.stringify(['view', context.repoId, context.refKind, context.refName, 'public']), 'view payload');
+  values.set('ogt:settings:v1', { width: 300 });
+  values.set('ogt:credentials:v1', { token: 'secret' });
+  values.set('ogt:icons:v1:material', { text: 'icon data' });
+  values.set('unrelated', 'other data');
+  const getValue = vi.spyOn(GM, 'getValue');
+  try {
+    expect(await countDirectoryCache()).toBe(4);
+    expect(getValue).not.toHaveBeenCalled();
+  } finally { getValue.mockRestore(); }
+});
+it('manual directory-cache clear preserves views preferences credentials and icons', async () => {
+  const scope = await authorize();
+  const state: ViewState = { browsing: { expanded: ['docs'], scrollTop: 12, anchorPath: 'docs', anchorOffset: 0 }, search: null };
+  await writeView(context, scope, state); await writeView(privateContext, scope, state);
+  await writeSettings({ width: 320, language: 'zh-CN' });
+  await writeCommitTree(context, scope); await writeTreeBlock(privateContext, scope, sha(4), true, { ...response, sha: sha(4) });
+  values.set(cachePrefix + 'malformed-key', 'also clear');
+  values.set(legacyTreeKey(), JSON.stringify({ schema: 1, scope: 'public', private: false, usedAt: 1, entries: [entry('legacy.ts')] }));
+  values.set(legacyTreeKey('other-private-scope', sha(4)), JSON.stringify({ schema: 1, scope: 'other-private-scope', private: true, usedAt: 1, entries: [entry('private.ts')] }));
+  values.set('ogt:icons:v1:material', { text: 'icon data' });
+  const token = values.get('ogt:credentials:v1');
+  await clearDirectoryCache();
+  expect(values.has(commitKey())).toBe(false); expect(values.has(blockKey(scope.id, sha(4)))).toBe(false);
+  expect(values.has(cachePrefix + 'malformed-key')).toBe(false); expect(values.has(legacyTreeKey())).toBe(false);
+  expect(values.has(legacyTreeKey('other-private-scope', sha(4)))).toBe(false);
+  expect(await readView(context, scope)).toEqual(state); expect(await readView(privateContext, scope)).toEqual(state);
+  expect((await readSettings()).width).toBe(320); expect(values.get('ogt:credentials:v1')).toEqual(token);
+  expect(values.has('ogt:icons:v1:material')).toBe(true);
+});
+it('manual directory-cache clear propagates storage deletion errors', async () => {
+  const key = commitKey(); values.set(key, 'cache'); values.set('unrelated', 'preserve');
+  const failure = new Error('Storage deletion denied');
+  vi.spyOn(GM, 'deleteValue').mockRejectedValueOnce(failure);
+  await expect(clearDirectoryCache()).rejects.toBe(failure);
+  expect(values.has(key)).toBe(true); expect(values.has('unrelated')).toBe(true);
+});
+it('directory-cache clear waits for queued writes and later writes can repopulate', async () => {
+  const scope = await readAuthScope(), entered = deferred<void>(), release = deferred<void>();
+  const key = blockKey(); const original = GM.setValue;
+  const setValue = vi.spyOn(GM, 'setValue').mockImplementation(async (name, value) => {
+    if (name === key) { entered.resolve(); await release.promise; }
+    await original(name, value);
   });
-  await purgePrivateData(); expect(values.get(key)).toBe(replacement);
+  const writing = writeTreeBlock(context, scope, context.rootTreeSha, true, response);
+  let clearing: Promise<void> | undefined;
+  let cleared = false;
+  try {
+    await entered.promise;
+    clearing = clearDirectoryCache();
+    void clearing.then(() => { cleared = true; });
+    await Promise.resolve();
+    expect(cleared).toBe(false);
+    release.resolve();
+    await Promise.all([writing, clearing]);
+    expect(values.has(key)).toBe(false);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([writing, clearing ?? Promise.resolve()]);
+    setValue.mockRestore();
+  }
+  const laterSha = sha(9);
+  await writeTreeBlock(context, scope, laterSha, true, { ...response, sha: laterSha });
+  expect(values.has(blockKey('public', laterSha))).toBe(true);
+});
+it('directory writes do not enumerate storage after large cumulative writes', async () => {
+  const scope = await readAuthScope();
+  const listValues = vi.spyOn(GM, 'listValues');
+  try {
+    for (let i = 0; i < 40; i++) {
+      const treeSha = sha(20 + i);
+      await writeTreeBlock(context, scope, treeSha, true, { sha: treeSha, truncated: false, tree: [] });
+    }
+    for (let i = 0; i < 5; i++) {
+      const treeSha = sha(60 + i);
+      await writeTreeBlock(context, scope, treeSha, true, { sha: treeSha, truncated: false, tree: [entry('x'.repeat(256 * 1024))] });
+    }
+    expect(listValues).not.toHaveBeenCalled();
+  } finally { listValues.mockRestore(); }
 });
 
 it('missing and legacy icon preferences preserve the default appearance', async () => {
@@ -358,28 +334,3 @@ it('concurrent changes to different preferences preserve all choices', async () 
   expect(await readSettings()).toEqual({ collapsed: false, shortcutsEnabled: false, width: 340, language: 'zh-CN', iconTheme: 'atom' });
 });
 
-it('batches cache budget scans by serialized size', async () => {
-  const scope = await readAuthScope();
-  await purgePrivateData();
-  const listValues = vi.spyOn(GM, 'listValues');
-  try {
-    for (let i = 0; i < 40; i++) {
-      const treeSha = sha(20 + i);
-      await writeTreeBlock(context, scope, treeSha, true, { sha: treeSha, truncated: false, tree: [] });
-    }
-    expect(listValues).not.toHaveBeenCalled();
-
-    const firstSha = sha(60);
-    await writeTreeBlock(context, scope, firstSha, true, { sha: firstSha, truncated: false, tree: [entry('a'.repeat(256 * 1024))] });
-    expect(listValues).not.toHaveBeenCalled();
-    const secondSha = sha(61);
-    await writeTreeBlock(context, scope, secondSha, true, { sha: secondSha, truncated: false, tree: [entry('b'.repeat(256 * 1024))] });
-    expect(listValues).toHaveBeenCalledTimes(1);
-
-    await purgePrivateData();
-    listValues.mockClear();
-    const largeSha = sha(62);
-    await writeTreeBlock(context, scope, largeSha, true, { sha: largeSha, truncated: false, tree: [entry('x'.repeat(1024 * 1024))] });
-    expect(listValues).toHaveBeenCalledTimes(1);
-  } finally { listValues.mockRestore(); }
-});

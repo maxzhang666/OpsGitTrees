@@ -15,6 +15,60 @@ const shaPattern = /^[a-f0-9]{40}$/i;
 const normalPath = (path: string) => decodeURIComponent(path).replace(/\/$/, '');
 const reservedRoots = new Set(['settings', 'orgs', 'organizations', 'users', 'search', 'marketplace', 'collections', 'topics', 'explore', 'login', 'logout', 'join', 'signup', 'features', 'enterprise', 'pricing', 'sponsors', 'notifications', 'account', 'customer-stories', 'solutions', 'security', 'about', 'site', 'readme', 'apps', 'codespaces', 'discussions', 'events', 'contact', 'education', 'resources']);
 
+const scalarObject = String.raw`\{((?:[^{}"]|"(?:\\.|[^"\\])*")*)\}`;
+const streamRepo = new RegExp(String.raw`\brepo:\$R\[\d+\]=` + scalarObject);
+const streamRoute = new RegExp(String.raw`\bpayload:\$R\[\d+\]=\{(?:path:("(?:\\.|[^"\\])*"),refInfo:\$R\[\d+\]=` + scalarObject + String.raw`|codeLineWrapEnabled:![01],refInfo:\$R\[\d+\]=` + scalarObject + String.raw`,path:("(?:\\.|[^"\\])*"))`, 'g');
+function scalarFields(source: string): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [, key, value] of source.matchAll(/(?:^|,)(\w+):("(?:\\.|[^"\\])*"|\d+|!0|!1)(?=,|$)/g)) fields[key!] = value === '!0' ? true : value === '!1' ? false : JSON.parse(value!);
+  return fields;
+}
+function scriptPayload(script: Element, url: URL): CodeViewPayload | undefined {
+  const source = script.textContent || '';
+  if (script.getAttribute('data-target') === 'react-app.embeddedData') return JSON.parse(source || '{}').payload;
+  if (!script.hasAttribute('data-tsr-stream-part') || !source.startsWith('$_TSR.router=')) return;
+  const repository = streamRepo.exec(source);
+  if (!repository) return;
+  const repo = scalarFields(repository[1]!);
+  if (typeof repo.ownerLogin !== 'string' || typeof repo.name !== 'string') return;
+  // Read only literal route fields; never evaluate TanStack's executable hydration stream.
+  for (const route of source.matchAll(streamRoute)) {
+    const refInfo = scalarFields((route[2] || route[3])!);
+    if (typeof refInfo.name !== 'string' || typeof refInfo.currentOid !== 'string' || (refInfo.refType !== 'branch' && refInfo.refType !== 'tag' && refInfo.refType !== 'commit')) continue;
+    const view = url.pathname.split('/')[3];
+    const name = view === 'blob' ? 'codeViewBlobLayoutRoute' : view === 'tree' ? 'codeViewTreeRoute' : 'codeViewRepoRoute';
+    return { codeViewLayoutRoute: { repo: { ownerLogin: repo.ownerLogin, name: repo.name, id: repo.id, public: repo.public, private: repo.private, isEmpty: repo.isEmpty === true } }, [name]: { path: JSON.parse((route[1] || route[4])!), refInfo: { name: refInfo.name, currentOid: refInfo.currentOid, refType: refInfo.refType } } };
+  }
+}
+
+export function readInitialPage(doc: Document, url: URL): Promise<PageState> {
+  let page = readPage(doc, url);
+  if (doc.readyState !== 'loading') return Promise.resolve(page);
+  const { promise, resolve } = Promise.withResolvers<PageState>();
+  const inspect = (node: Node) => {
+    if (!(node instanceof Element) || page.kind !== 'unresolved') return;
+    const scripts = node.tagName === 'SCRIPT' ? [node] : node.querySelectorAll('script[data-target="react-app.embeddedData"],script[data-tsr-stream-part]');
+    for (const script of scripts) {
+      try {
+        const payload = scriptPayload(script, url);
+        if (!payload) continue;
+        const next = readPage(doc, url, payload);
+        if (next.kind === 'code' || next.kind === 'empty') { page = next; observer.disconnect(); return; }
+      } catch { /* Unknown stream shapes retain the same-origin resolver. */ }
+    }
+  };
+  const observer = new MutationObserver(records => {
+    for (const record of records) {
+      if (record.target instanceof HTMLScriptElement) inspect(record.target);
+      for (const node of record.addedNodes) inspect(node);
+      for (const node of record.removedNodes) inspect(node);
+    }
+  });
+  observer.observe(doc, { childList: true, subtree: true });
+  doc.addEventListener('DOMContentLoaded', () => { observer.disconnect(); resolve(page.kind === 'unresolved' ? readPage(doc, url) : page); }, { once: true });
+  return promise;
+}
+
 export function readPage(doc: Document, url: URL, payload?: CodeViewPayload): PageState {
   if (url.origin !== 'https://github.com') return { kind: 'outside' };
   const parts = url.pathname.split('/').filter(Boolean);
@@ -23,9 +77,8 @@ export function readPage(doc: Document, url: URL, payload?: CodeViewPayload): Pa
   try { owner = decodeURIComponent(parts[0]!); repo = decodeURIComponent(parts[1]!); } catch { return { kind: 'unresolved', message: msg('Invalid repository URL') }; }
   if (reservedRoots.has(owner.toLowerCase())) return { kind: 'outside' };
   const unresolved: PageState = { kind: 'unresolved', message: msg('Waiting for GitHub repository context…') };
-  const script = doc.querySelector(embeddedSelector);
   try {
-    payload ??= JSON.parse(script?.textContent || '{}').payload;
+    if (!payload) for (const script of doc.querySelectorAll(embeddedSelector + ',script[data-tsr-stream-part]')) { payload = scriptPayload(script, url); if (payload) break; }
     const layout = payload?.codeViewLayoutRoute;
     const repository = layout?.repo;
     if (repository?.ownerLogin?.toLowerCase() !== owner.toLowerCase() || repository?.name?.toLowerCase() !== repo.toLowerCase()) {

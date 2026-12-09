@@ -20,3 +20,17 @@ it('fileMatchKeepsOnlyRequiredAncestors', () => {
   const view = index.view('complete'), filtered = filterTree(view, 'target');
   expect(visiblePaths(view, filtered.included, filtered.autoExpanded)).toEqual(['src', 'src/deep', 'src/deep/target.ts']);
 });
+
+it('clearing an index removes revoked paths from borrowed search views and allows sorted reuse', () => {
+  const index = new TreeIndex(); index.add([entry('private/secret.ts')]);
+  const borrowed = index.view('complete');
+  index.clear();
+  const cleared = filterTree(borrowed, 'secret');
+  expect(visiblePaths(borrowed, cleared.included, cleared.autoExpanded)).toEqual([]);
+  expect([...borrowed.entries.keys()]).toEqual([]);
+  index.add([entry('z.ts'), entry('docs/b.ts'), entry('a.ts'), entry('docs/a.ts')]);
+  const restored = index.view('complete'), matches = filterTree(restored, 'a.ts');
+  expect(visiblePaths(restored, matches.included, matches.autoExpanded)).toEqual(['docs', 'docs/a.ts', 'a.ts']);
+  const borrowedMatches = filterTree(borrowed, 'a.ts');
+  expect(visiblePaths(borrowed, borrowedMatches.included, borrowedMatches.autoExpanded)).toEqual(['docs', 'docs/a.ts', 'a.ts']);
+});
