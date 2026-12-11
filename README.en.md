@@ -44,7 +44,7 @@
 
 ### Interface Settings
 
-- **Adjustable sidebar**: Collapse the sidebar, drag to resize it, and keep your settings. Choose left or right docking in Settings or use the footer button to switch sides quickly. The expanded sidebar reserves page space rather than covering code, and leaves GitHub's native file tree intact.
+- **Adjustable sidebar**: Collapse the sidebar, drag to resize it, and keep your settings. Choose left or right docking in Settings or use the footer button to switch sides quickly. The collapse and side-switch buttons sit at opposite footer edges and mirror when docked on the right. The expanded sidebar reserves page space rather than covering code, and leaves GitHub's native file tree intact.
 - **File icon themes**: Choose Default icons, Material Icon Theme, or Atom Material Icons. Icons reflect file types and directory names; your selection is saved globally and synced across tabs.
 - **Language and appearance**: Support Simplified Chinese and English. Follow the browser language by default, or choose a language manually. The light or dark theme follows GitHub's page.
 
@@ -85,7 +85,7 @@ No Token is required to get started with public repositories. The script support
 - **Browse files**: Click a directory to expand or collapse it, or a file to open it on GitHub. Ctrl / Cmd-click or middle-click opens a file in a new tab.
 - **Find a path**: Enter a file name or part of a path, such as `package.json` or `src/`, in the search box at the top. Clear the query to return to the previous directory browsing state.
 - **Return to the current file**: Click **Locate current file** to clear the search and expand the current file's path.
-- **Adjust the sidebar**: Choose left or right docking in Settings, or use the footer side-switch button. The collapse control, reopen rail, and resize edge follow the selected side; drag the edge next to page content to adjust its width.
+- **Adjust the sidebar**: Choose left or right docking in Settings, or use the footer side-switch button. The collapse button sits at the outer edge and the side-switch button next to page content; they mirror when docked on the right. The reopen rail and resize edge follow the selected side.
 - **Change the language**: Go to **Settings → Language** and choose **Follow browser / 简体中文 / English**. No refresh is needed. General settings, including language, sync across tabs using the same userscript manager instance.
 - **Change file icons**: Go to **Settings → File icon theme** and choose Default icons, Material Icon Theme, or Atom Material Icons. Your selection is saved globally and synced across tabs.
 - **Manage the directory cache**: View the cache entry count and manually clear the directory cache in **Settings**. Reading positions, general settings, Tokens, and icon themes are preserved.

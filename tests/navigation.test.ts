@@ -716,7 +716,10 @@ it('right-side resize follows visual direction and collapsed rail stays on the r
 it('footer position button flips docking side and submits the global setting', () => {
   sidebar = mountSidebar(defaultSettings);
   const changes: Settings['side'][] = []; sidebar.onSettingsChange(next => changes.push(next.side));
-  const switchSide = root().querySelector<HTMLButtonElement>('[aria-label="Move sidebar to right"]');
+  const footer = root().querySelector<HTMLElement>('.footer')!;
+  const collapse = root().querySelector<HTMLButtonElement>('[aria-label="Collapse file navigation"]')!;
+  const switchSide = root().querySelector<HTMLButtonElement>('[aria-label="Move sidebar to right"]')!;
+  expect([...footer.children]).toEqual([collapse, footer.querySelector('.footer-info'), switchSide]);
   expect(switchSide).not.toBeNull();
   expect(switchSide!.querySelector('svg rect')?.getAttribute('x')).toBe('3');
   expect(switchSide!.querySelector('svg path')?.getAttribute('d')).toBe('M15 3v18');

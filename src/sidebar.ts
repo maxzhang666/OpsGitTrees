@@ -52,7 +52,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   header.append(repositoryRow, refRow);
   const status = element('div', 'status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const footerInfo = element('div', 'footer-info'); footerInfo.append(element('div', 'brand', 'OpsGitTrees'), status);
-  const footer = element('footer', 'footer'); footer.append(footerInfo, switchSide, collapse);
+  const footer = element('footer', 'footer'); footer.append(collapse, footerInfo, switchSide);
   const resume = action('Continue loading', 'Continue directory loading', 'resume'); resume.hidden = true;
   const viewport = element('div', 'viewport'); viewport.setAttribute('role', 'tree'); translations.bind(viewport, msg('Repository files'), 'aria-label'); viewport.tabIndex = 0;
   const canvas = element('div', 'canvas');
