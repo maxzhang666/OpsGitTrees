@@ -176,6 +176,7 @@ The project is still at an early stage. Some interactions have been verified in 
 ## Roadmap
 
 - [ ] Switch branches from the sidebar
+- [x] Move the sidebar to the left or right
 - [x] Switch file icon themes
 - [ ] Recently visited files
 - [ ] Pinned files / lightweight bookmarks
@@ -183,13 +184,6 @@ The project is still at an early stage. Some interactions have been verified in 
 - [ ] Open in online VS Code
 - [ ] Enhanced pull request navigation
 - [ ] GitHub connection authorization
-- [ ] Full-text code search / indexing
-- [ ] Standalone code reader
-- [ ] Multi-tab workspace
-- [ ] Enhanced commit history and blame
-- [ ] More themes and animations
-- [ ] AI code explanations and summaries
-- [ ] Other platforms, such as GitLab and Gitee
 
 ## Feedback and Contributions
 
