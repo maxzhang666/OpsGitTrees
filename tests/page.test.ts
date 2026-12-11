@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fileUrl, readInitialPage, readPage } from '../src/page';
+import { fileUrl, readInitialPage, readPage, reservePageSpace } from '../src/page';
 import type { PageContext } from '../src/types';
 
 const commit = '502a981024b79219b447ed5f376a529df50118e3';
@@ -70,5 +70,21 @@ describe('GitHub page context', () => {
     expect(readPage(doc, new URL('https://github.com/example/repo/blob/main/src/a.ts')).kind).toBe('unresolved');
     script.textContent = script.textContent.replace('name:"other"', 'name:(()=>"main")()');
     expect(readPage(doc, new URL('https://github.com/example/repo/blob/main/src/a.ts')).kind).toBe('unresolved');
+  });
+  it('switches page reservation sides without accumulating margins', () => {
+    document.body.style.setProperty('margin-left', '10px', 'important');
+    document.body.style.setProperty('margin-right', '20px');
+    const reservation = reservePageSpace(280, 'left');
+    expect(document.body.style.marginLeft).toContain('290px');
+    expect(document.body.style.marginRight).toBe('20px');
+    reservation.setSide('right');
+    expect(document.body.style.marginLeft).toBe('10px');
+    expect(document.body.style.marginRight).toContain('300px');
+    reservation.setWidth(320);
+    expect(document.body.style.marginRight).toContain('340px');
+    reservation.destroy();
+    expect(document.body.style.marginLeft).toBe('10px');
+    expect(document.body.style.getPropertyPriority('margin-left')).toBe('important');
+    expect(document.body.style.marginRight).toBe('20px');
   });
 });

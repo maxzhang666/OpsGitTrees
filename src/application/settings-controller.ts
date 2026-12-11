@@ -29,9 +29,10 @@ export async function createSettingsController(onChange: (settings: Readonly<Set
   return {
     get current() { return current; },
     change(next) {
-      const immediate = current.shortcutsEnabled !== next.shortcutsEnabled || current.language !== next.language || current.iconTheme !== next.iconTheme;
+      const immediate = current.side !== next.side || current.shortcutsEnabled !== next.shortcutsEnabled || current.language !== next.language || current.iconTheme !== next.iconTheme;
       if (current.collapsed !== next.collapsed) pendingSettings.collapsed = next.collapsed;
       if (current.width !== next.width) pendingSettings.width = next.width;
+      if (current.side !== next.side) pendingSettings.side = next.side;
       if (current.shortcutsEnabled !== next.shortcutsEnabled) pendingSettings.shortcutsEnabled = next.shortcutsEnabled;
       if (current.language !== next.language) pendingSettings.language = next.language;
       if (current.iconTheme !== next.iconTheme) pendingSettings.iconTheme = next.iconTheme;

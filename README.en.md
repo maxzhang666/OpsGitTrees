@@ -44,7 +44,7 @@
 
 ### Interface Settings
 
-- **Adjustable sidebar**: Collapse the sidebar, drag to resize it, and keep your settings. When expanded, it reserves page space rather than covering code, and leaves GitHub's native file tree intact.
+- **Adjustable sidebar**: Collapse the sidebar, drag to resize it, and keep your settings. Choose left or right docking in Settings or use the footer button to switch sides quickly. The expanded sidebar reserves page space rather than covering code, and leaves GitHub's native file tree intact.
 - **File icon themes**: Choose Default icons, Material Icon Theme, or Atom Material Icons. Icons reflect file types and directory names; your selection is saved globally and synced across tabs.
 - **Language and appearance**: Support Simplified Chinese and English. Follow the browser language by default, or choose a language manually. The light or dark theme follows GitHub's page.
 
@@ -75,8 +75,8 @@ Browse directories, filter file paths, and locate the file you are currently rea
 
 1. Install and enable the [ScriptCat](https://scriptcat.org/) browser extension.
 2. Click [Install the script](https://raw.githubusercontent.com/maxzhang666/OpsGitTrees/main/dist/opsgittrees.user.js) and follow your userscript manager's installation prompts. If the browser only displays the script as text, copy its full contents, create a new script in ScriptCat, and save it.
-3. Open or refresh a GitHub repository's root, directory, or file page to see the navigation sidebar on the left.
-4. If your userscript manager asks for connection permission, allow `api.github.com` so the script can read repository directories and verify Tokens. Colored icon themes also require permission to download from `cdn.jsdelivr.net`. Without that permission, default icons and file navigation remain available.
+3. Open or refresh a GitHub repository's root, directory, or file page to see the navigation sidebar, docked on the left by default. Choose the right side in Settings or use the footer button to switch sides quickly.
+4. If your userscript manager asks for cross-origin request permission, allow `api.github.com` to load the directory index. Colored icon themes also require `cdn.jsdelivr.net`.
 
 No Token is required to get started with public repositories. The script supports `github.com`; self-hosted GitHub Enterprise instances and other code hosting platforms are not currently supported.
 
@@ -85,7 +85,7 @@ No Token is required to get started with public repositories. The script support
 - **Browse files**: Click a directory to expand or collapse it, or a file to open it on GitHub. Ctrl / Cmd-click or middle-click opens a file in a new tab.
 - **Find a path**: Enter a file name or part of a path, such as `package.json` or `src/`, in the search box at the top. Clear the query to return to the previous directory browsing state.
 - **Return to the current file**: Click **Locate current file** to clear the search and expand the current file's path.
-- **Adjust the sidebar**: Use the top-left button to collapse it, or the **FILES** tab on the left to reopen it. Drag the sidebar's right edge to adjust its width.
+- **Adjust the sidebar**: Choose left or right docking in Settings, or use the footer side-switch button. The collapse control, reopen rail, and resize edge follow the selected side; drag the edge next to page content to adjust its width.
 - **Change the language**: Go to **Settings → Language** and choose **Follow browser / 简体中文 / English**. No refresh is needed. General settings, including language, sync across tabs using the same userscript manager instance.
 - **Change file icons**: Go to **Settings → File icon theme** and choose Default icons, Material Icon Theme, or Atom Material Icons. Your selection is saved globally and synced across tabs.
 - **Manage the directory cache**: View the cache entry count and manually clear the directory cache in **Settings**. Reading positions, general settings, Tokens, and icon themes are preserved.
@@ -137,7 +137,7 @@ Organization repositories may require administrator approval or SSO authorizatio
 <details>
 <summary>Why doesn't the sidebar appear after installation?</summary>
 
-Check that both the script and your userscript manager are enabled, then refresh a GitHub repository's root, directory, or file page. If the sidebar is simply collapsed, click **FILES** on the left or use the **OpsGitTrees: Open file navigation** script menu item. The file tree is not shown outside code browsing pages.
+Check that both the script and your userscript manager are enabled, then refresh a GitHub repository's root, directory, or file page. If the sidebar is simply collapsed, click **FILES** on its current side or use the **OpsGitTrees: Open file navigation** script menu item. The file tree is not shown outside code browsing pages.
 
 </details>
 
@@ -176,7 +176,6 @@ The project is still at an early stage. Some interactions have been verified in 
 ## Roadmap
 
 - [ ] Switch branches from the sidebar
-- [ ] Move the sidebar to the left or right
 - [x] Switch file icon themes
 - [ ] Recently visited files
 - [ ] Pinned files / lightweight bookmarks

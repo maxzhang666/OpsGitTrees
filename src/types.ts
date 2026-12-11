@@ -30,7 +30,8 @@ export interface TreeViewState { expanded: string[]; scrollTop: number; anchorPa
 export interface SearchState { query: string; view: TreeViewState; collapsed: string[] }
 export interface ViewState { browsing: TreeViewState; search: SearchState | null }
 export type FileIconTheme = 'default' | 'material' | 'atom';
-export interface Settings { collapsed: boolean; width: number; shortcutsEnabled: boolean; language: LanguagePreference; iconTheme: FileIconTheme }
+export type SidebarSide = 'left' | 'right';
+export interface Settings { collapsed: boolean; width: number; side: SidebarSide; shortcutsEnabled: boolean; language: LanguagePreference; iconTheme: FileIconTheme }
 export interface TreeResponse { sha: string; truncated: boolean; tree: TreeEntry[] }
 export type TreeCacheValue = { kind: 'response'; response: TreeResponse } | { kind: 'split' };
 export interface GitHubClient {

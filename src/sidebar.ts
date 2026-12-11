@@ -6,7 +6,7 @@ import { createTreeRenderer } from './sidebar/tree-renderer';
 import { TreeViewModel, rowHeight } from './sidebar/tree-view-model';
 import { clearDirectoryCache, countDirectoryCache } from './storage/repository-store';
 import css from './style.css?inline';
-import type { AuthScope, IndexView, PageContext, PageState, Settings, SidebarHandle, ViewState } from './types';
+import type { AuthScope, IndexView, PageContext, PageState, Settings, SidebarHandle, SidebarSide, ViewState } from './types';
 import { measureSync } from './performance-diagnostics';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
@@ -26,13 +26,14 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   }
   function iconButton(icon: IconName, label: MessageKey, className = 'icon-button'): HTMLButtonElement { const node = action(null, label, className); node.append(svgIcon(icon)); return node; }
   const host = element('aside'); host.id = 'opsgittrees'; translations.bind(host, msg('OpsGitTrees repository navigation'), 'aria-label'); host.lang = getLanguage();
-  host.style.cssText = 'position:fixed;left:0;top:0;bottom:0;z-index:100;';
+  host.style.cssText = 'position:fixed;top:0;bottom:0;z-index:100;';
   const shadow = host.attachShadow({ mode: 'open' });
   const style = element('style'); style.textContent = css;
   const shell = element('div', 'shell');
   const panel = element('div', 'panel');
   const header = element('header', 'header');
-  const collapse = iconButton('back', 'Collapse file navigation');
+  const collapse = iconButton('back', 'Collapse file navigation', 'collapse icon-button');
+  const switchSide = button('', '', 'icon-button side-toggle');
   const owner = element('a', 'owner'); owner.hidden = true;
   const separator = element('span', 'repository-separator', '/'); separator.hidden = true;
   const repository = element('a', 'repository', t('Repository'));
@@ -51,7 +52,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   header.append(repositoryRow, refRow);
   const status = element('div', 'status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
   const footerInfo = element('div', 'footer-info'); footerInfo.append(element('div', 'brand', 'OpsGitTrees'), status);
-  const footer = element('footer', 'footer'); footer.append(footerInfo, collapse);
+  const footer = element('footer', 'footer'); footer.append(footerInfo, switchSide, collapse);
   const resume = action('Continue loading', 'Continue directory loading', 'resume'); resume.hidden = true;
   const viewport = element('div', 'viewport'); viewport.setAttribute('role', 'tree'); translations.bind(viewport, msg('Repository files'), 'aria-label'); viewport.tabIndex = 0;
   const canvas = element('div', 'canvas');
@@ -79,6 +80,10 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     const option = text('option', '', label); option.value = value; iconTheme.append(option);
   }
   iconTheme.value = settings.iconTheme; iconThemeLabel.append(iconTheme); settingsPanel.append(iconThemeLabel);
+  const sideLabel = element('label', 'language-option'); sideLabel.append(text('span', '', 'Sidebar position'));
+  const side = element('select'); translations.bind(side, msg('Sidebar position'), 'aria-label');
+  for (const [value, label] of [['left', 'Left'], ['right', 'Right']] as const) { const option = text('option', '', label); option.value = value; side.append(option); }
+  side.value = settings.side; sideLabel.append(side); settingsPanel.append(sideLabel);
   const iconThemeStatus = element('p', 'icon-theme-status connection-status'); iconThemeStatus.setAttribute('role', 'status'); settingsPanel.append(iconThemeStatus);
   let iconThemeMessage: Text = '', iconGeneration = 0, destroyed = false;
   const shortcutsLabel = element('label', 'option'), shortcuts = element('input'); shortcuts.type = 'checkbox'; shortcuts.checked = settings.shortcutsEnabled;
@@ -102,7 +107,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   const rail = action('FILES ›', 'Open file navigation', 'rail');
   const resize = element('div', 'resize'); resize.tabIndex = 0; resize.setAttribute('role', 'separator'); translations.bind(resize, msg('Resize file navigation'), 'aria-label'); resize.setAttribute('aria-orientation', 'vertical'); resize.setAttribute('aria-valuemin', '200'); resize.setAttribute('aria-valuemax', '480');
   shell.append(panel, rail, resize); shadow.append(style, shell); document.body.append(host);
-  let space = reservePageSpace(settings.collapsed ? 24 : settings.width);
+  let space = reservePageSpace(settings.collapsed ? 24 : settings.width, settings.side);
   const stopTheme = observeTheme(dark => host.setAttribute('data-theme', dark ? 'dark' : 'light'));
   const viewListeners = new Set<(state: ViewState) => void>();
   const settingsListeners = new Set<(value: Settings) => void>();
@@ -162,9 +167,26 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   function renderSearch() { searchBar.hidden = !settingsPanel.hidden || !searchOpen; openSearch.setAttribute('aria-expanded', String(!searchBar.hidden)); }
   function setSearchOpen(open: boolean) { if (searchOpen === open) return; capture(); searchOpen = open; renderSearch(); restorePosition(); renderWindow(true); }
   function focusSearch() { setCollapsed(false); showSettings(false); setSearchOpen(true); search.focus(); }
-  function updateLayout() { host.style.width = (settings.collapsed ? 24 : settings.width) + 'px'; shell.classList.toggle('collapsed', settings.collapsed); resize.setAttribute('aria-valuenow', String(settings.width)); space.setWidth(settings.collapsed ? 24 : settings.width); if (!settings.collapsed) { restorePosition(); renderWindow(true); } }
   function settingsChanged() { for (const listener of settingsListeners) listener({ ...settings }); }
   function setCollapsed(collapsed: boolean) { if (settings.collapsed === collapsed) return; if (collapsed) capture(); settings.collapsed = collapsed; updateLayout(); settingsChanged(); }
+  function setSide(next: SidebarSide) { if (settings.side === next) return; capture(); settings.side = next; side.value = next; updateLayout(false); settingsChanged(); }
+  function renderSideToggle() {
+    const target = settings.side === 'left' ? 'right' : 'left';
+    const label = t(target === 'right' ? 'Move sidebar to right' : 'Move sidebar to left');
+    switchSide.setAttribute('aria-label', label); switchSide.title = label;
+    switchSide.replaceChildren(svgIcon(target === 'right' ? 'panelRight' : 'panelLeft'));
+  }
+  function updateLayout(render = true) {
+    host.style.width = (settings.collapsed ? 24 : settings.width) + 'px';
+    host.style.left = settings.side === 'left' ? '0px' : '';
+    host.style.right = settings.side === 'right' ? '0px' : '';
+    host.dataset.side = settings.side;
+    rail.textContent = renderText(msg(settings.side === 'right' ? '‹ FILES' : 'FILES ›'));
+    renderSideToggle();
+    shell.classList.toggle('collapsed', settings.collapsed); resize.setAttribute('aria-valuenow', String(settings.width));
+    space.setWidth(settings.collapsed ? 24 : settings.width); space.setSide(settings.side);
+    if (render && !settings.collapsed) { restorePosition(); renderWindow(true); }
+  }
   const renderState = {
     get index() { return model.index; },
     get paths() { return model.paths; },
@@ -239,6 +261,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     } else focusSearch();
   });
   locate.addEventListener('click', locateCurrent); collapse.addEventListener('click', () => setCollapsed(true)); rail.addEventListener('click', () => setCollapsed(false));
+  switchSide.addEventListener('click', () => setSide(settings.side === 'left' ? 'right' : 'left'));
   function showSettings(open: boolean) {
     if (open) { capture(); void refreshDirectoryCache(); }
     settingsPanel.hidden = !open; treeArea.hidden = open; viewport.hidden = open; noResults.hidden = open || !noResults.textContent; renderSettingsToggle(); renderSearch();
@@ -249,25 +272,26 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   shortcuts.addEventListener('change', () => { settings.shortcutsEnabled = shortcuts.checked; settingsChanged(); });
   language.addEventListener('change', () => { settings.language = language.value as Settings['language']; settingsChanged(); });
   iconTheme.addEventListener('change', () => { settings.iconTheme = iconTheme.value as Settings['iconTheme']; updateIcons(); settingsChanged(); });
+  side.addEventListener('change', () => setSide(side.value as SidebarSide));
   resume.addEventListener('click', () => { for (const listener of resumeListeners) listener(); });
   const openToken = () => { for (const listener of manageListeners) listener(); };
   manageToken.addEventListener('click', openToken); messageToken.addEventListener('click', openToken);
   viewport.addEventListener('scroll', () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; capture(); renderWindow(); changed(); }); }, { passive: true });
   const resizeObserver = new ResizeObserver(() => renderWindow(true)); resizeObserver.observe(viewport);
-  let dragging = false;
-  const setWidth = (width: number) => { settings.width = Math.round(Math.max(200, Math.min(480, width))); updateLayout(); settingsChanged(); };
-  resize.addEventListener('pointerdown', event => { if (event.button !== 0) return; dragging = true; resize.setPointerCapture(event.pointerId); event.preventDefault(); });
-  resize.addEventListener('pointermove', event => { if (dragging) setWidth(event.clientX); });
+  let dragging = false, dragStartX = 0, dragStartWidth = settings.width;
+  const setWidth = (width: number) => { settings.width = Math.round(Math.max(200, Math.min(480, width))); updateLayout(false); settingsChanged(); };
+  resize.addEventListener('pointerdown', event => { if (event.button !== 0) return; dragging = true; dragStartX = event.clientX; dragStartWidth = settings.width; resize.setPointerCapture(event.pointerId); event.preventDefault(); });
+  resize.addEventListener('pointermove', event => { if (dragging) setWidth(dragStartWidth + (settings.side === 'left' ? event.clientX - dragStartX : dragStartX - event.clientX)); });
   resize.addEventListener('pointerup', () => { dragging = false; }); resize.addEventListener('lostpointercapture', () => { dragging = false; });
-  resize.addEventListener('keydown', event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { setWidth(settings.width + (event.key === 'ArrowLeft' ? -20 : 20)); event.preventDefault(); } });
-  const stopLanguage = observeLanguage(() => { translations.refresh(); host.lang = getLanguage(); if (!repository.hasAttribute('href')) { repository.textContent = t('Repository'); repositoryBar.title = t('Repository'); } renderSettingsToggle(); renderStatus(); renderAuth(); renderDirectoryCache(); connectionStatus.textContent = renderText(connectionMessage); iconThemeStatus.textContent = renderText(iconThemeMessage); renderTree(); });
-  renderSettingsToggle(); renderAuth(); renderStatus();
+  resize.addEventListener('keydown', event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { const delta = event.key === 'ArrowRight' ? 20 : -20; setWidth(settings.width + (settings.side === 'left' ? delta : -delta)); event.preventDefault(); } });
+  const stopLanguage = observeLanguage(() => { translations.refresh(); host.lang = getLanguage(); if (!repository.hasAttribute('href')) { repository.textContent = t('Repository'); repositoryBar.title = t('Repository'); } renderSettingsToggle(); renderSideToggle(); renderStatus(); renderAuth(); renderDirectoryCache(); connectionStatus.textContent = renderText(connectionMessage); iconThemeStatus.textContent = renderText(iconThemeMessage); updateLayout(false); renderTree(); });
+  renderSettingsToggle(); renderSideToggle(); renderAuth(); renderStatus();
   updateLayout(); updateIcons();
   return {
     reconnect() {
       if (host.isConnected) return;
       space.destroy(); document.body.append(host);
-      space = reservePageSpace(settings.collapsed ? 24 : settings.width);
+      space = reservePageSpace(settings.collapsed ? 24 : settings.width, settings.side);
       restorePosition(); renderWindow(true);
     },
     setContext(state: PageState) {
@@ -287,11 +311,13 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       renderStatus();
     },
     setSettings(next: Settings) {
-      const layoutChanged = settings.collapsed !== next.collapsed || settings.width !== next.width;
+      const previousSide = settings.side;
+      const layoutChanged = settings.collapsed !== next.collapsed || settings.width !== next.width || settings.side !== next.side;
       const iconThemeChanged = settings.iconTheme !== next.iconTheme;
       if (next.collapsed && !settings.collapsed) capture();
-      settings = { ...next }; shortcuts.checked = settings.shortcutsEnabled; language.value = settings.language; iconTheme.value = settings.iconTheme;
-      if (layoutChanged) updateLayout();
+      if (next.side !== previousSide && !next.collapsed) capture();
+      settings = { ...next }; shortcuts.checked = settings.shortcutsEnabled; language.value = settings.language; iconTheme.value = settings.iconTheme; side.value = settings.side;
+      if (layoutChanged) updateLayout(false);
       if (iconThemeChanged) updateIcons();
     },
     setCollapsed, setIndex,

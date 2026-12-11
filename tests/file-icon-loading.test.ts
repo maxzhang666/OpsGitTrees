@@ -25,7 +25,7 @@ afterEach(() => { sidebar?.destroy(); sidebar = undefined; });
 const artwork = (theme: 'default' | 'material' | 'atom') => icons.fileIcon(entry('package.json'), theme).innerHTML;
 async function mount(theme: FileIconTheme = 'default') {
   const { mountSidebar } = await import('../src/sidebar');
-  sidebar = mountSidebar({ collapsed: false, width: 280, shortcutsEnabled: true, language: 'en', iconTheme: theme });
+  sidebar = mountSidebar({ collapsed: false, width: 280, side: 'left', shortcutsEnabled: true, language: 'en', iconTheme: theme });
   const index = new TreeIndex(); index.add([entry('src', 'tree'), entry('src/package.json')]);
   sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(index.view('complete')); sidebar.setCurrentPath('src/package.json');
   return { handle: sidebar, root: document.querySelector('#opsgittrees')!.shadowRoot! };
@@ -108,7 +108,7 @@ it('does not let a late theme response replace a newer choice or the focused tre
 it('loads a remotely selected theme against the replacement index after collapse', async () => {
   const reply = gm.deferred<Reply>(); gm.setHttpHandler(() => reply.promise);
   const { handle, root } = await mount(); handle.setCollapsed(true);
-  handle.setSettings({ collapsed: true, width: 280, shortcutsEnabled: true, language: 'en', iconTheme: 'material' });
+  handle.setSettings({ collapsed: true, width: 280, side: 'left', shortcutsEnabled: true, language: 'en', iconTheme: 'material' });
   const index = new TreeIndex(); index.add([entry('replacement.ts')]); handle.setIndex(index.view('complete'));
   reply.resolve({ body: material }); await icons.loadFileIconTheme('material'); handle.setCollapsed(false);
   const row = root.querySelector<HTMLElement>('[data-path="replacement.ts"]')!;

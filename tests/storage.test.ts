@@ -309,19 +309,29 @@ it('directory writes do not enumerate storage after large cumulative writes', as
 });
 
 it('missing and legacy icon preferences preserve the default appearance', async () => {
-  expect(await readSettings()).toEqual({ collapsed: false, width: 280, shortcutsEnabled: true, language: 'auto', iconTheme: 'default' });
+  expect(await readSettings()).toEqual({ collapsed: false, width: 280, side: 'left', shortcutsEnabled: true, language: 'auto', iconTheme: 'default' });
   values.set('ogt:settings:v1', { collapsed: true, width: 340, shortcutsEnabled: false, language: 'zh-CN' });
-  expect(await readSettings()).toEqual({ collapsed: true, width: 340, shortcutsEnabled: false, language: 'zh-CN', iconTheme: 'default' });
+  expect(await readSettings()).toEqual({ collapsed: true, width: 340, side: 'left', shortcutsEnabled: false, language: 'zh-CN', iconTheme: 'default' });
+});
+
+it.each([null, 'right', 'Right', 7, false])('normalizes stored sidebar side %j', async side => {
+  values.set('ogt:settings:v1', { side });
+  expect((await readSettings()).side).toBe(side === 'right' ? 'right' : 'left');
+});
+
+it('saves the sidebar side with other preferences', async () => {
+  await writeSettings({ side: 'right', width: 340 });
+  expect(await readSettings()).toMatchObject({ side: 'right', width: 340 });
 });
 
 it.each([null, 'malformed', 7, false, []])('malformed stored settings %j use safe defaults', async stored => {
   values.set('ogt:settings:v1', stored);
-  expect(await readSettings()).toEqual({ collapsed: false, width: 280, shortcutsEnabled: true, language: 'auto', iconTheme: 'default' });
+  expect(await readSettings()).toEqual({ collapsed: false, width: 280, side: 'left', shortcutsEnabled: true, language: 'auto', iconTheme: 'default' });
 });
 
 it.each([null, 'future-theme', 'Material', 7, false, {}])('invalid stored icon theme %j falls back without losing other preferences', async iconTheme => {
   values.set('ogt:settings:v1', { collapsed: true, width: 340, shortcutsEnabled: false, language: 'zh-CN', iconTheme });
-  expect(await readSettings()).toEqual({ collapsed: true, width: 340, shortcutsEnabled: false, language: 'zh-CN', iconTheme: 'default' });
+  expect(await readSettings()).toEqual({ collapsed: true, width: 340, side: 'left', shortcutsEnabled: false, language: 'zh-CN', iconTheme: 'default' });
 });
 
 it.each(['default', 'material', 'atom'] as const)('reads the saved %s icon theme', async iconTheme => {
@@ -331,6 +341,6 @@ it.each(['default', 'material', 'atom'] as const)('reads the saved %s icon theme
 
 it('concurrent changes to different preferences preserve all choices', async () => {
   await Promise.all([writeSettings({ shortcutsEnabled: false }), writeSettings({ width: 340 }), writeSettings({ language: 'zh-CN' }), writeSettings({ iconTheme: 'atom' })]);
-  expect(await readSettings()).toEqual({ collapsed: false, shortcutsEnabled: false, width: 340, language: 'zh-CN', iconTheme: 'atom' });
+  expect(await readSettings()).toEqual({ collapsed: false, side: 'left', shortcutsEnabled: false, width: 340, language: 'zh-CN', iconTheme: 'atom' });
 });
 

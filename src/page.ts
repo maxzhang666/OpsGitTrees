@@ -1,4 +1,4 @@
-import type { PageContext, PageState } from './types';
+import type { PageContext, PageState, SidebarSide } from './types';
 import { msg } from './i18n';
 import { ApiError } from './github';
 
@@ -166,12 +166,27 @@ export function observeTheme(listener: (dark: boolean) => void): () => void {
   return () => { observer.disconnect(); media.removeEventListener('change', update); };
 }
 
-export function reservePageSpace(width: number): { setWidth(width: number): void; destroy(): void } {
+export function reservePageSpace(width: number, side: SidebarSide = 'left'): { setWidth(width: number): void; setSide(side: SidebarSide): void; destroy(): void } {
   const body = document.body;
-  const value = body.style.getPropertyValue('margin-left');
-  const priority = body.style.getPropertyPriority('margin-left');
-  const originalMargin = getComputedStyle(body).marginLeft;
-  const setWidth = (next: number) => body.style.setProperty('margin-left', 'calc(' + originalMargin + ' + ' + next + 'px)', 'important');
-  setWidth(width);
-  return { setWidth, destroy: () => { if (value) body.style.setProperty('margin-left', value, priority); else body.style.removeProperty('margin-left'); } };
+  const original = {
+    left: body.style.getPropertyValue('margin-left'),
+    leftPriority: body.style.getPropertyPriority('margin-left'),
+    right: body.style.getPropertyValue('margin-right'),
+    rightPriority: body.style.getPropertyPriority('margin-right'),
+  };
+  const computed = getComputedStyle(body);
+  const base = { left: computed.marginLeft, right: computed.marginRight };
+  let currentWidth = width, currentSide = side;
+  function restore(): void {
+    if (original.left) body.style.setProperty('margin-left', original.left, original.leftPriority); else body.style.removeProperty('margin-left');
+    if (original.right) body.style.setProperty('margin-right', original.right, original.rightPriority); else body.style.removeProperty('margin-right');
+  }
+  function apply(): void {
+    restore();
+    const property = currentSide === 'left' ? 'margin-left' : 'margin-right';
+    const value = currentSide === 'left' ? base.left : base.right;
+    body.style.setProperty(property, 'calc(' + value + ' + ' + currentWidth + 'px)', 'important');
+  }
+  apply();
+  return { setWidth(next) { currentWidth = next; apply(); }, setSide(next) { currentSide = next; apply(); }, destroy: restore };
 }

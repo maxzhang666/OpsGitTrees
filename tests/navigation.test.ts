@@ -11,7 +11,7 @@ import * as storage from '../src/storage/repository-store';
 import { defaultSettings, readSettings, writeSettings } from '../src/settings';
 import * as settings from '../src/settings';
 import { TreeIndex } from '../src/tree-index';
-import type { SidebarHandle } from '../src/types';
+import type { Settings, SidebarHandle } from '../src/types';
 import { codePage, context, entry, sha } from './fixtures';
 import { setLanguage } from '../src/i18n';
 import { deferred, GM, GM_setValue, menus, requests, setHttpHandler, values } from './gm';
@@ -567,6 +567,21 @@ it('remote icon notifications repaint filename SVGs and the control without chan
   expect(iconMarkup('src/auth/file10.ts')).toBe(beforeIcon); expect(root().activeElement).toBe(file);
   expect(paths()).toEqual(beforePaths); expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
 });
+it('remote sidebar position notifications move the live layout without replacing the tree or reading state', async () => {
+  codePage('src/auth/file10.ts'); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  await search('auth'); viewport().scrollTop = 240; viewport().dispatchEvent(new Event('scroll'));
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  await vi.waitFor(() => expect(viewport().scrollTop).toBe(240));
+  const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file10.ts"]')!; file.focus();
+  const beforePaths = paths(), requestCount = requests.length;
+  GM_setValue('ogt:settings:v1', { ...await readSettings(), side: 'right' });
+  await vi.waitFor(() => expect(root().querySelectorAll<HTMLSelectElement>('.settings select')[2]!.value).toBe('right'));
+  const host = document.querySelector<HTMLElement>('#opsgittrees')!;
+  expect(host.style.left).toBe(''); expect(host.style.right).toBe('0px'); expect(document.body.style.marginRight).toBe('calc(288px)');
+  expect(root().querySelector('[data-path="src/auth/file10.ts"]')).toBe(file); expect(root().activeElement).toBe(file);
+  expect(paths()).toEqual(beforePaths); expect(query().value).toBe('auth');
+  expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
+});
 
 it('a remote theme change while collapsed uses the replacement index when reopened', () => {
   const initial = new TreeIndex(); initial.add([entry('initial.ts')]);
@@ -607,7 +622,7 @@ it('an immediate icon choice survives an older acknowledgement, concurrent prefe
     expect(iconMarkup('src/auth/file10.ts')).toBe(atomIcon); expect(document.querySelector<HTMLElement>('#opsgittrees')!.style.width).toBe('340px');
   } finally {
     releaseFirst.resolve(); releaseNext.resolve(); await concurrent;
-    await vi.waitFor(async () => expect(await readSettings()).toEqual({ collapsed: false, width: 340, shortcutsEnabled: false, language: 'auto', iconTheme: 'atom' }));
+    await vi.waitFor(async () => expect(await readSettings()).toEqual({ collapsed: false, width: 340, side: 'left', shortcutsEnabled: false, language: 'auto', iconTheme: 'atom' }));
   }
   root().querySelector<HTMLButtonElement>('[aria-label="Close navigation settings"]')!.click();
   expect(query().value).toBe('auth'); expect(paths()).toEqual(beforePaths); expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
@@ -669,6 +684,73 @@ it('the header settings round trip keeps the filtered tree and its reading posit
   expect(viewport().hidden).toBe(false); expect(query().value).toBe('auth');
   expect(root().querySelector<HTMLElement>('.search-bar')!.hidden).toBe(false);
   expect(sidebar.getView()).toEqual(before); expect(viewport().scrollTop).toBe(48);
+});
+it('switching sidebar side preserves the live tree, focus and reading state without replacing rows', async () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
+  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click();
+  viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(sidebar!.getView().search?.view.scrollTop).toBe(48));
+  const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file10.ts"]')!; file.focus();
+  const before = sidebar.getView(), beforePaths = paths(), requestCount = requests.length;
+  const submitted: Settings['side'][] = []; sidebar.onSettingsChange(next => submitted.push(next.side));
+  const settingsButton = root().querySelector<HTMLButtonElement>('[aria-label="Open navigation settings"]')!; settingsButton.click();
+  const side = root().querySelectorAll<HTMLSelectElement>('.settings select')[2]!;
+  side.value = 'right'; side.dispatchEvent(new Event('change'));
+  expect(document.querySelector<HTMLElement>('#opsgittrees')!.style.left).toBe('');
+  expect(document.querySelector<HTMLElement>('#opsgittrees')!.style.right).toBe('0px');
+  expect(root().querySelector('[data-path="src/auth/file10.ts"]')).toBe(file);
+  expect(root().activeElement).toBe(file); expect(sidebar.getView()).toEqual(before); expect(paths()).toEqual(beforePaths);
+  expect(query().value).toBe('auth'); expect(viewport().scrollTop).toBe(48); expect(requests).toHaveLength(requestCount); expect(submitted).toEqual(['right']);
+});
+it('right-side resize follows visual direction and collapsed rail stays on the right', () => {
+  sidebar = mountSidebar(defaultSettings);
+  const resize = root().querySelector<HTMLElement>('.resize')!;
+  const side = root().querySelectorAll<HTMLSelectElement>('.settings select')[2]!;
+  side.value = 'right'; side.dispatchEvent(new Event('change'));
+  const changes: number[] = []; sidebar.onSettingsChange(next => changes.push(next.width));
+  resize.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  expect(changes).toEqual([300]);
+  sidebar.setCollapsed(true);
+  expect(root().querySelector('.rail')?.textContent).toBe('‹ FILES');
+  expect(document.querySelector<HTMLElement>('#opsgittrees')!.dataset.side).toBe('right');
+});
+it('footer position button flips docking side and submits the global setting', () => {
+  sidebar = mountSidebar(defaultSettings);
+  const changes: Settings['side'][] = []; sidebar.onSettingsChange(next => changes.push(next.side));
+  const switchSide = root().querySelector<HTMLButtonElement>('[aria-label="Move sidebar to right"]');
+  expect(switchSide).not.toBeNull();
+  expect(switchSide!.querySelector('svg rect')?.getAttribute('x')).toBe('3');
+  expect(switchSide!.querySelector('svg path')?.getAttribute('d')).toBe('M15 3v18');
+  switchSide!.click();
+  expect(document.querySelector<HTMLElement>('#opsgittrees')!.dataset.side).toBe('right');
+  expect(document.body.style.marginRight).toBe('calc(288px)');
+  const switchLeft = root().querySelector<HTMLButtonElement>('[aria-label="Move sidebar to left"]');
+  expect(switchLeft).not.toBeNull();
+  expect(switchLeft!.querySelector('svg rect')?.getAttribute('x')).toBe('3');
+  expect(switchLeft!.querySelector('svg path')?.getAttribute('d')).toBe('M9 3v18');
+  switchLeft!.click();
+  expect(document.querySelector<HTMLElement>('#opsgittrees')!.dataset.side).toBe('left');
+  expect(document.body.style.marginLeft).toBe('calc(288px)');
+  expect(changes).toEqual(['right', 'left']);
+});
+it('footer side button keeps its destination label in the selected language', () => {
+  sidebar = mountSidebar(defaultSettings);
+  setLanguage('zh-CN');
+  expect(root().querySelector<HTMLButtonElement>('[aria-label="将侧栏移至右侧"]')).not.toBeNull();
+  root().querySelector<HTMLButtonElement>('[aria-label="将侧栏移至右侧"]')!.click();
+  expect(root().querySelector<HTMLButtonElement>('[aria-label="将侧栏移至左侧"]')).not.toBeNull();
+  setLanguage('en');
+  expect(root().querySelector<HTMLButtonElement>('[aria-label="Move sidebar to left"]')).not.toBeNull();
+});
+
+it('sidebar side changes persist through the settings controller and refresh', async () => {
+  codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  const switchSide = root().querySelector<HTMLButtonElement>('[aria-label="Move sidebar to right"]')!;
+  switchSide.click();
+  await vi.waitFor(async () => expect((await readSettings()).side).toBe('right'));
+  expect(root().querySelectorAll<HTMLSelectElement>('.settings select')[2]!.value).toBe('right');
+  app.stop(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  expect(document.querySelector<HTMLElement>('#opsgittrees')!.dataset.side).toBe('right');
+  expect(root().querySelectorAll<HTMLSelectElement>('.settings select')[2]!.value).toBe('right');
 });
 it('settings clear directory caches without losing the live filtered tree or saved reading state', async () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());

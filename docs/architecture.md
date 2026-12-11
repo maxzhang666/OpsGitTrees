@@ -79,7 +79,7 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 | `TreeViewState` | `expanded: string[], scrollTop: number, anchorPath: string \| null, anchorOffset: number`；完整保存一份展开与滚动快照 |
 | `SearchState` | `query: string, view: TreeViewState, collapsed: string[]`；query 非空，view.expanded 保存搜索期间的手动展开，collapsed 保存手动收起，自动展开按查询重新计算 |
 | `ViewState` | `browsing: TreeViewState, search: SearchState \| null`；搜索期间 browsing 冻结为进入搜索前的快照，当前搜索视图单独保存 |
-| `Settings` | `collapsed: boolean, width: number, shortcutsEnabled: boolean, language: LanguagePreference, iconTheme: 'default' \| 'material' \| 'atom'`；未保存时分别取 `false, 280, true, 'auto', 'default'`；未知图标主题回退为默认，旧的公开 Token 选项不再读取 |
+| `Settings` | `collapsed: boolean, width: number, side: 'left' \| 'right', shortcutsEnabled: boolean, language: LanguagePreference, iconTheme: 'default' \| 'material' \| 'atom'`；未保存时分别取 `false, 280, 'left', true, 'auto', 'default'`；未知位置和图标主题分别回退为左侧和默认图标，旧的公开 Token 选项不再读取 |
 
 索引拥有者维护一份可增量更新的 Map；界面只读引用和变更通知，不在每个响应或滚动事件复制整仓库索引。
 
@@ -135,8 +135,8 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 
 ## 界面与状态
 
-- page 为 GitHub 页面施加可撤销的横向占位，不克隆／重新包裹 GitHub 应用节点、不变换整个页面，不操作原生树的显隐与展开状态。
-- 展开时左侧占位；收起时释放主体宽度，仅保留 24 px 的占位入口条供点击重开。管理器菜单和快捷键同样可用；离开代码页时入口条也移除，不因窄窗口自动切状态。
+- page 为 GitHub 页面施加可撤销的横向占位，按 `Settings.side` 在左侧或右侧施加占位；不克隆／重新包裹 GitHub 应用节点、不变换整个页面，不操作原生树的显隐与展开状态。
+- 展开时占用当前停靠侧；收起时仅保留当前侧 24 px 的占位入口条。切边只更新宿主位置和页面占位，不销毁侧栏模型、索引或仓库加载会话；管理器菜单和快捷键同样可用，离开代码页时入口条也移除。
 - 文件使用真实 GitHub 链接，ref 与各路径段分别正确编码；普通点击交由 GitHub，保留中键、修饰键、右键和浏览器历史行为，不加载文件内容。
 - 固定行高，展开与过滤后形成可见路径序列，仅创建视口及少量预留行的 DOM；滚动不重算匹配或重建全索引。
 - 文件名用 `textContent`，不拼接到 `innerHTML`；目录展开控件提供可访问名称、展开状态和焦点，不将目录伪装为文件链接。
@@ -147,8 +147,8 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 - 首次进入深层文件展开祖先并定位；同上下文切文件保留滚动，只更新高亮和必要祖先。显式“定位当前文件”退出搜索后展开并滚动到当前项。
 - 初次自动建立文件祖先和位置不改变用户的收起选择；仅显式 Locate 操作展开侧栏。收起或打开设置前捕获滚动，隐藏／脱离文档期间不读取零布局值覆盖快照，重开时恢复。
 - 默认 `Alt+Shift+O` 切换侧栏、`Alt+Shift+F` 展开并聚焦搜索；仅在启用页面、`shortcutsEnabled: true` 且非输入／编辑控件中响应，不劫持 GitHub 的裸字母快捷键。设置面板通过同一 `Settings` 开关即时启停并持久化，重新初始化后沿用保存值；关闭快捷键不禁用管理器菜单或侧栏入口条。
-- 一般设置在同一脚本管理器实例内全局共享，不按仓库分开；使用 GM 变更监听同步所有已打开页面的控件、布局和快捷键。Token 保存／清除通过授权代号切换客户端，取消旧加载，不复用匿名限流状态充当认证状态。
-- 设置只提交实际变更字段，在 GitHub 同源 Web Lock 内读取最新值、合并并等待 GM 写入完成；不以旧页面整份副本覆盖其他页面的选择。快捷键开关立即提交，宽度／收起操作合并 300 ms；离开页面只补写尚未提交的变更，未改动页面不写设置。
+- 一般设置在同一脚本管理器实例内全局共享，不按仓库分开；使用 GM 变更监听同步所有已打开页面的控件、布局、停靠位置和快捷键。Token 保存／清除通过授权代号切换客户端，取消旧加载，不复用匿名限流状态充当认证状态。
+- 设置只提交实际变更字段，在 GitHub 同源 Web Lock 内读取最新值、合并并等待 GM 写入完成；不以旧页面整份副本覆盖其他页面的选择。侧栏位置和快捷键立即提交，宽度／收起操作合并 300 ms；离开页面只补写尚未提交的变更，未改动页面不写设置。
 - 主题取自 GitHub 页面明暗状态；侧栏设置页展示一般设置、脱敏授权状态、目录缓存键数量和手动清除入口。凭据管理遵循 [页内 Token 弹窗与共享 DOM 边界](authentication.md#授权操作设计)，不是扩展源保险箱。
 
 ## 工程初值

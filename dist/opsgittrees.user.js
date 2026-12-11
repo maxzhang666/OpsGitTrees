@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name               OpsGitTrees
 // @namespace          OpsGitTrees
-// @version            0.1.6
+// @version            0.1.7
 // @author             maxzhang666
 // @description        Lightweight GitHub repository tree and path navigation
 // @description:zh-CN  轻量的 GitHub 仓库文件树与路径导航
@@ -110,6 +110,11 @@
 		"Language": "语言",
 		"Interface language": "界面语言",
 		"Follow browser": "跟随浏览器",
+		"Sidebar position": "侧栏位置",
+		"Left": "左侧",
+		"Move sidebar to right": "将侧栏移至右侧",
+		"Move sidebar to left": "将侧栏移至左侧",
+		"Right": "右侧",
 		"File icon theme": "文件图标主题",
 		"Default icons": "默认图标",
 		"Material Icon Theme": "Material Icon Theme",
@@ -142,6 +147,7 @@
 		"Clear local Token": "清除本地 Token",
 		"Check current repository": "检查当前仓库",
 		"FILES ›": "文件 ›",
+		"‹ FILES": "‹ 文件",
 		"Open file navigation": "打开文件导航",
 		"Resize file navigation": "调整文件导航宽度",
 		"{name} (submodule; open parent directory on GitHub)": "{name}（子模块；在 GitHub 打开父目录）",
@@ -1306,6 +1312,7 @@
 		return {
 			collapsed: typeof value?.collapsed === "boolean" ? value.collapsed : false,
 			width: typeof value?.width === "number" && Number.isFinite(value.width) ? Math.max(200, Math.min(480, value.width)) : 280,
+			side: value?.side === "right" ? "right" : "left",
 			shortcutsEnabled: value?.shortcutsEnabled !== false,
 			language: value?.language === "en" || value?.language === "zh-CN" ? value.language : "auto",
 			iconTheme: value?.iconTheme === "material" || value?.iconTheme === "atom" ? value.iconTheme : "default"
@@ -1372,9 +1379,10 @@
 				return current;
 			},
 			change(next) {
-				const immediate = current.shortcutsEnabled !== next.shortcutsEnabled || current.language !== next.language || current.iconTheme !== next.iconTheme;
+				const immediate = current.side !== next.side || current.shortcutsEnabled !== next.shortcutsEnabled || current.language !== next.language || current.iconTheme !== next.iconTheme;
 				if (current.collapsed !== next.collapsed) pendingSettings.collapsed = next.collapsed;
 				if (current.width !== next.width) pendingSettings.width = next.width;
+				if (current.side !== next.side) pendingSettings.side = next.side;
 				if (current.shortcutsEnabled !== next.shortcutsEnabled) pendingSettings.shortcutsEnabled = next.shortcutsEnabled;
 				if (current.language !== next.language) pendingSettings.language = next.language;
 				if (current.iconTheme !== next.iconTheme) pendingSettings.iconTheme = next.iconTheme;
@@ -1668,19 +1676,43 @@
 			media.removeEventListener("change", update);
 		};
 	}
-	function reservePageSpace(width) {
+	function reservePageSpace(width, side = "left") {
 		const body = document.body;
-		const value = body.style.getPropertyValue("margin-left");
-		const priority = body.style.getPropertyPriority("margin-left");
-		const originalMargin = getComputedStyle(body).marginLeft;
-		const setWidth = (next) => body.style.setProperty("margin-left", "calc(" + originalMargin + " + " + next + "px)", "important");
-		setWidth(width);
+		const original = {
+			left: body.style.getPropertyValue("margin-left"),
+			leftPriority: body.style.getPropertyPriority("margin-left"),
+			right: body.style.getPropertyValue("margin-right"),
+			rightPriority: body.style.getPropertyPriority("margin-right")
+		};
+		const computed = getComputedStyle(body);
+		const base = {
+			left: computed.marginLeft,
+			right: computed.marginRight
+		};
+		let currentWidth = width, currentSide = side;
+		function restore() {
+			if (original.left) body.style.setProperty("margin-left", original.left, original.leftPriority);
+			else body.style.removeProperty("margin-left");
+			if (original.right) body.style.setProperty("margin-right", original.right, original.rightPriority);
+			else body.style.removeProperty("margin-right");
+		}
+		function apply() {
+			restore();
+			const property = currentSide === "left" ? "margin-left" : "margin-right";
+			const value = currentSide === "left" ? base.left : base.right;
+			body.style.setProperty(property, "calc(" + value + " + " + currentWidth + "px)", "important");
+		}
+		apply();
 		return {
-			setWidth,
-			destroy: () => {
-				if (value) body.style.setProperty("margin-left", value, priority);
-				else body.style.removeProperty("margin-left");
-			}
+			setWidth(next) {
+				currentWidth = next;
+				apply();
+			},
+			setSide(next) {
+				currentSide = next;
+				apply();
+			},
+			destroy: restore
 		};
 	}
 	var defaultAttributes = {
@@ -1797,7 +1829,21 @@
 			["path", { d: "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" }],
 			["path", { d: "m2 2 20 20" }]
 		],
-		loading: [["path", { d: "M21 12a9 9 0 1 1-6.219-8.56" }]]
+		loading: [["path", { d: "M21 12a9 9 0 1 1-6.219-8.56" }]],
+		panelLeft: [["rect", {
+			width: "18",
+			height: "18",
+			x: "3",
+			y: "3",
+			rx: "2"
+		}], ["path", { d: "M9 3v18" }]],
+		panelRight: [["rect", {
+			width: "18",
+			height: "18",
+			x: "3",
+			y: "3",
+			rx: "2"
+		}], ["path", { d: "M15 3v18" }]]
 	};
 	function svgIcon(name, className = "") {
 		return createElement(icons[name], {
@@ -2548,7 +2594,7 @@
 			}
 		};
 	}
-	var style_default = ":host{--bg:var(--bgColor-default,var(--color-canvas-default,#fff));--input:var(--bgColor-default,var(--color-canvas-default,#fff));--fg:var(--fgColor-default,var(--color-fg-default,#1f2328));--muted:var(--fgColor-muted,var(--color-fg-muted,#59636e));--border:var(--borderColor-default,var(--color-border-default,#d1d9e0));--accent:var(--fgColor-accent,var(--color-accent-fg,#0969da));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#818b981a));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#818b9826));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#d1d9e0b3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#0969da));--on-accent:var(--control-checked-fgColor-rest,var(--color-fg-on-emphasis,#fff));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#f6f8fa));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#eff2f5));--mono:\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;color:var(--fg);--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif}:host([data-theme=dark]){--bg:var(--bgColor-default,var(--color-canvas-default,#0d1117));--input:var(--bgColor-default,var(--color-canvas-default,#0d1117));--fg:var(--fgColor-default,var(--color-fg-default,#f0f6fc));--muted:var(--fgColor-muted,var(--color-fg-muted,#9198a1));--border:var(--borderColor-default,var(--color-border-default,#3d444d));--accent:var(--fgColor-accent,var(--color-accent-fg,#4493f8));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#656c7633));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#656c7633));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#3d444db3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#1f6feb));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#212830));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#262c36));--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:0 0;border:0}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.resize:focus-visible,.viewport:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}svg{pointer-events:none;flex-shrink:0;width:16px;height:16px}button:hover{background:var(--hover)}.shell{background:var(--bg);border-right:1px solid var(--border);width:100%;height:100%;display:flex}.panel{flex-direction:column;flex:1;min-width:0;height:100%;display:flex}.header{flex-shrink:0}.repository-row,.ref-row{border-bottom:1px solid var(--border);align-items:center;gap:4px;min-height:30px;padding:2px 6px;display:flex}.icon-button{width:24px;height:24px;color:var(--muted);border-radius:var(--borderRadius-medium,6px);flex-shrink:0;place-items:center;padding:0;display:grid}.icon-button[aria-pressed=true],.search-toggle[aria-expanded=true]{background:var(--selection);color:var(--fg)}.repository-bar{flex:1;align-items:center;gap:4px;min-width:0;font-size:12px;display:flex}.repository-bar a{color:var(--accent);text-decoration:none}.repository-bar a:hover{text-decoration:underline}.owner,.repository{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.owner{max-width:40%}.repository{flex:1;font-weight:600}.repository-separator{color:var(--muted)}.ref-icon{width:14px;height:14px;color:var(--muted)}.ref-label{text-overflow:ellipsis;white-space:nowrap;min-width:0;font:11px var(--mono);color:var(--muted);flex:1;overflow:hidden}.search-bar{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);flex-shrink:0;align-items:center;gap:4px;margin:0 6px 6px;padding:0 4px 0 8px;display:flex}.search-bar:focus-within{border-color:var(--accent)}.search-bar input{background:0 0;border:0;outline:none;flex:1;min-width:0;padding:5px 0;font-size:12px}.search-bar input::-webkit-search-cancel-button{display:none}.search-bar input:placeholder-shown+.clear{display:none}.footer{border-top:1px solid var(--border);flex-shrink:0;align-items:center;display:flex}.footer .icon-button{margin:0 6px}.footer-info{flex:1;align-items:center;gap:8px;min-width:0;padding:5px 8px;display:flex}.brand{flex-shrink:0;font-size:11px;font-weight:600;line-height:16px}.status{min-width:0;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;flex:1;font-size:10px;line-height:16px;overflow:hidden}.resume,.message-token{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);padding:5px 8px;font-size:12px}.resume{color:var(--accent)}.tree-area{flex-direction:column;flex:1;min-height:0;display:flex}.tree-message{border-bottom:1px solid var(--border);overflow-wrap:anywhere;flex-direction:column;flex:0 auto;gap:8px;max-height:100%;padding:12px;font-size:12px;line-height:1.5;display:flex;overflow:auto}.tree-area.has-paths .tree-message{max-height:50%}.tree-message-title{font-weight:600}.tree-message p{color:var(--muted);margin:0}.tree-message-actions{flex-wrap:wrap;gap:6px;display:flex}.viewport{overscroll-behavior:contain;scrollbar-width:thin;flex:1;min-height:0;position:relative;overflow:auto}.tree-loading{color:var(--muted);text-align:center;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:16px;font-size:12px;display:flex;position:absolute;inset:0}.tree-loading svg{width:20px;height:20px;color:var(--accent);animation:1s linear infinite ogt-spin}@keyframes ogt-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.tree-loading svg{animation:none}}.canvas{min-width:100%;position:relative}.tree-row{border-radius:var(--borderRadius-medium,6px);width:100%;height:24px;font:12px var(--mono);color:var(--fg);text-align:left;background:0 0;border:0;align-items:center;gap:4px;padding-right:8px;text-decoration:none;display:flex;position:absolute;left:0}.tree-row:hover{background:var(--hover);text-decoration:none}.tree-row.current{background:var(--selection);color:var(--fg)}.indent-guides{background:repeating-linear-gradient(to right,var(--guide) 0 1px,transparent 1px 12px);pointer-events:none;position:absolute;top:0;bottom:0;left:14px}.expander{flex-shrink:0;place-items:center;width:12px;display:grid}.expander svg{width:12px;height:12px}.file-icon{width:14px;height:14px;color:var(--muted)}.folder-icon{color:var(--folder)}.file-icon .file-icon-light{display:none}:host([data-theme=light]) .file-icon .file-icon-light{display:block}:host([data-theme=light]) .file-icon .file-icon-normal{display:none}.file-name{white-space:nowrap;text-overflow:ellipsis;position:relative;overflow:hidden}.tree-row[aria-expanded] .file-name{font-weight:500}.no-results{color:var(--muted);flex:1;padding:16px 10px;font-size:12px}.settings{flex:1;min-height:0;padding:0 10px 16px;font-size:12px;overflow:auto}.settings h2{margin:22px 0 10px;font-size:12px;font-weight:600}.option{border-bottom:1px solid var(--border);justify-content:space-between;align-items:center;gap:8px;margin:16px 0;padding-bottom:16px;display:flex}.shortcut-help{color:var(--muted);margin-top:4px;font-size:11px;line-height:1.5;display:block}.option input{appearance:none;border:1px solid var(--muted);background:var(--input);cursor:pointer;border-radius:9px;flex-shrink:0;width:28px;height:16px;margin:0;position:relative}.option input:before{content:\"\";background:var(--muted);border-radius:50%;width:10px;height:10px;position:absolute;top:2px;left:2px}.option input:checked{background:var(--checked);border-color:var(--checked)}.option input:checked:before{background:var(--on-accent);transform:translate(12px)}.language-option{gap:7px;margin:8px 0 16px;display:grid}.language-option select{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);width:100%;min-width:0;padding:5px 7px}.settings button{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);margin:6px 0;padding:6px 8px}.settings button:hover{background:var(--button-hover)}.identity{color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.connection-status{overflow-wrap:anywhere;color:var(--muted)}.connection-status:empty{display:none}.rail{writing-mode:vertical-rl;width:24px;height:100%;color:var(--muted);text-align:start;padding:12px 4px;font-size:11px;display:none}.collapsed .panel,.collapsed .resize{display:none}.collapsed .rail{display:block}.resize{cursor:col-resize;touch-action:none;width:6px;position:absolute;top:0;bottom:0;right:-3px}.resize:hover,.resize:focus-visible{background:var(--accent);opacity:.5}";
+	var style_default = ":host{--bg:var(--bgColor-default,var(--color-canvas-default,#fff));--input:var(--bgColor-default,var(--color-canvas-default,#fff));--fg:var(--fgColor-default,var(--color-fg-default,#1f2328));--muted:var(--fgColor-muted,var(--color-fg-muted,#59636e));--border:var(--borderColor-default,var(--color-border-default,#d1d9e0));--accent:var(--fgColor-accent,var(--color-accent-fg,#0969da));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#818b981a));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#818b9826));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#d1d9e0b3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#0969da));--on-accent:var(--control-checked-fgColor-rest,var(--color-fg-on-emphasis,#fff));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#f6f8fa));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#eff2f5));--mono:\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;color:var(--fg);--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif}:host([data-theme=dark]){--bg:var(--bgColor-default,var(--color-canvas-default,#0d1117));--input:var(--bgColor-default,var(--color-canvas-default,#0d1117));--fg:var(--fgColor-default,var(--color-fg-default,#f0f6fc));--muted:var(--fgColor-muted,var(--color-fg-muted,#9198a1));--border:var(--borderColor-default,var(--color-border-default,#3d444d));--accent:var(--fgColor-accent,var(--color-accent-fg,#4493f8));--hover:var(--control-transparent-bgColor-hover,var(--color-neutral-muted,#656c7633));--selection:var(--control-transparent-bgColor-selected,var(--bgColor-neutral-muted,#656c7633));--folder:var(--treeViewItem-leadingVisual-iconColor-rest,var(--color-accent-fg,#54aeff));--guide:var(--borderColor-muted,var(--color-border-muted,#3d444db3));--checked:var(--control-checked-bgColor-rest,var(--color-accent-emphasis,#1f6feb));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#212830));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#262c36));--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:0 0;border:0}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.resize:focus-visible,.viewport:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}svg{pointer-events:none;flex-shrink:0;width:16px;height:16px}button:hover{background:var(--hover)}.shell{background:var(--bg);border-right:1px solid var(--border);width:100%;height:100%;display:flex}:host([data-side=right]) .shell{border-right:0;border-left:1px solid var(--border);justify-content:flex-end}.panel{flex-direction:column;flex:1;min-width:0;height:100%;display:flex}:host([data-side=right]) .collapse svg{transform:rotate(180deg)}.header{flex-shrink:0}.repository-row,.ref-row{border-bottom:1px solid var(--border);align-items:center;gap:4px;min-height:30px;padding:2px 6px;display:flex}.icon-button{width:24px;height:24px;color:var(--muted);border-radius:var(--borderRadius-medium,6px);flex-shrink:0;place-items:center;padding:0;display:grid}.icon-button[aria-pressed=true],.search-toggle[aria-expanded=true]{background:var(--selection);color:var(--fg)}.repository-bar{flex:1;align-items:center;gap:4px;min-width:0;font-size:12px;display:flex}.repository-bar a{color:var(--accent);text-decoration:none}.repository-bar a:hover{text-decoration:underline}.owner,.repository{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.owner{max-width:40%}.repository{flex:1;font-weight:600}.repository-separator{color:var(--muted)}.ref-icon{width:14px;height:14px;color:var(--muted)}.ref-label{text-overflow:ellipsis;white-space:nowrap;min-width:0;font:11px var(--mono);color:var(--muted);flex:1;overflow:hidden}.search-bar{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);flex-shrink:0;align-items:center;gap:4px;margin:0 6px 6px;padding:0 4px 0 8px;display:flex}.search-bar:focus-within{border-color:var(--accent)}.search-bar input{background:0 0;border:0;outline:none;flex:1;min-width:0;padding:5px 0;font-size:12px}.search-bar input::-webkit-search-cancel-button{display:none}.search-bar input:placeholder-shown+.clear{display:none}.footer{border-top:1px solid var(--border);flex-shrink:0;align-items:center;display:flex}.footer .icon-button{margin:0 6px}.footer-info{flex:1;align-items:center;gap:8px;min-width:0;padding:5px 8px;display:flex}.brand{flex-shrink:0;font-size:11px;font-weight:600;line-height:16px}.status{min-width:0;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;flex:1;font-size:10px;line-height:16px;overflow:hidden}.resume,.message-token{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);padding:5px 8px;font-size:12px}.resume{color:var(--accent)}.tree-area{flex-direction:column;flex:1;min-height:0;display:flex}.tree-message{border-bottom:1px solid var(--border);overflow-wrap:anywhere;flex-direction:column;flex:0 auto;gap:8px;max-height:100%;padding:12px;font-size:12px;line-height:1.5;display:flex;overflow:auto}.tree-area.has-paths .tree-message{max-height:50%}.tree-message-title{font-weight:600}.tree-message p{color:var(--muted);margin:0}.tree-message-actions{flex-wrap:wrap;gap:6px;display:flex}.viewport{overscroll-behavior:contain;scrollbar-width:thin;flex:1;min-height:0;position:relative;overflow:auto}.tree-loading{color:var(--muted);text-align:center;flex-direction:column;justify-content:center;align-items:center;gap:8px;padding:16px;font-size:12px;display:flex;position:absolute;inset:0}.tree-loading svg{width:20px;height:20px;color:var(--accent);animation:1s linear infinite ogt-spin}@keyframes ogt-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.tree-loading svg{animation:none}}.canvas{min-width:100%;position:relative}.tree-row{border-radius:var(--borderRadius-medium,6px);width:100%;height:24px;font:12px var(--mono);color:var(--fg);text-align:left;background:0 0;border:0;align-items:center;gap:4px;padding-right:8px;text-decoration:none;display:flex;position:absolute;left:0}.tree-row:hover{background:var(--hover);text-decoration:none}.tree-row.current{background:var(--selection);color:var(--fg)}.indent-guides{background:repeating-linear-gradient(to right,var(--guide) 0 1px,transparent 1px 12px);pointer-events:none;position:absolute;top:0;bottom:0;left:14px}.expander{flex-shrink:0;place-items:center;width:12px;display:grid}.expander svg{width:12px;height:12px}.file-icon{width:14px;height:14px;color:var(--muted)}.folder-icon{color:var(--folder)}.file-icon .file-icon-light{display:none}:host([data-theme=light]) .file-icon .file-icon-light{display:block}:host([data-theme=light]) .file-icon .file-icon-normal{display:none}.file-name{white-space:nowrap;text-overflow:ellipsis;position:relative;overflow:hidden}.tree-row[aria-expanded] .file-name{font-weight:500}.no-results{color:var(--muted);flex:1;padding:16px 10px;font-size:12px}.settings{flex:1;min-height:0;padding:0 10px 16px;font-size:12px;overflow:auto}.settings h2{margin:22px 0 10px;font-size:12px;font-weight:600}.option{border-bottom:1px solid var(--border);justify-content:space-between;align-items:center;gap:8px;margin:16px 0;padding-bottom:16px;display:flex}.shortcut-help{color:var(--muted);margin-top:4px;font-size:11px;line-height:1.5;display:block}.option input{appearance:none;border:1px solid var(--muted);background:var(--input);cursor:pointer;border-radius:9px;flex-shrink:0;width:28px;height:16px;margin:0;position:relative}.option input:before{content:\"\";background:var(--muted);border-radius:50%;width:10px;height:10px;position:absolute;top:2px;left:2px}.option input:checked{background:var(--checked);border-color:var(--checked)}.option input:checked:before{background:var(--on-accent);transform:translate(12px)}.language-option{gap:7px;margin:8px 0 16px;display:grid}.language-option select{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);width:100%;min-width:0;padding:5px 7px}.settings button{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);margin:6px 0;padding:6px 8px}.settings button:hover{background:var(--button-hover)}.identity{color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.connection-status{overflow-wrap:anywhere;color:var(--muted)}.connection-status:empty{display:none}.rail{writing-mode:vertical-rl;width:24px;height:100%;color:var(--muted);text-align:start;padding:12px 4px;font-size:11px;display:none}.collapsed .panel,.collapsed .resize{display:none}.collapsed .rail{display:block}.resize{cursor:col-resize;touch-action:none;width:6px;position:absolute;top:0;bottom:0;right:-3px}:host([data-side=right]) .resize{left:-3px;right:auto}.resize:hover,.resize:focus-visible{background:var(--accent);opacity:.5}";
 	function element(tag, className = "", text) {
 		const node = document.createElement(tag);
 		node.className = className;
@@ -2588,14 +2634,15 @@
 		host.id = "opsgittrees";
 		translations.bind(host, msg("OpsGitTrees repository navigation"), "aria-label");
 		host.lang = getLanguage();
-		host.style.cssText = "position:fixed;left:0;top:0;bottom:0;z-index:100;";
+		host.style.cssText = "position:fixed;top:0;bottom:0;z-index:100;";
 		const shadow = host.attachShadow({ mode: "open" });
 		const style = element("style");
 		style.textContent = style_default;
 		const shell = element("div", "shell");
 		const panel = element("div", "panel");
 		const header = element("header", "header");
-		const collapse = iconButton("back", "Collapse file navigation");
+		const collapse = iconButton("back", "Collapse file navigation", "collapse icon-button");
+		const switchSide = button("", "", "icon-button side-toggle");
 		const owner = element("a", "owner");
 		owner.hidden = true;
 		const separator = element("span", "repository-separator", "/");
@@ -2633,7 +2680,7 @@
 		const footerInfo = element("div", "footer-info");
 		footerInfo.append(element("div", "brand", "OpsGitTrees"), status);
 		const footer = element("footer", "footer");
-		footer.append(footerInfo, collapse);
+		footer.append(footerInfo, switchSide, collapse);
 		const resume = action("Continue loading", "Continue directory loading", "resume");
 		resume.hidden = true;
 		const viewport = element("div", "viewport");
@@ -2695,6 +2742,18 @@
 		iconTheme.value = settings.iconTheme;
 		iconThemeLabel.append(iconTheme);
 		settingsPanel.append(iconThemeLabel);
+		const sideLabel = element("label", "language-option");
+		sideLabel.append(text("span", "", "Sidebar position"));
+		const side = element("select");
+		translations.bind(side, msg("Sidebar position"), "aria-label");
+		for (const [value, label] of [["left", "Left"], ["right", "Right"]]) {
+			const option = text("option", "", label);
+			option.value = value;
+			side.append(option);
+		}
+		side.value = settings.side;
+		sideLabel.append(side);
+		settingsPanel.append(sideLabel);
 		const iconThemeStatus = element("p", "icon-theme-status connection-status");
 		iconThemeStatus.setAttribute("role", "status");
 		settingsPanel.append(iconThemeStatus);
@@ -2742,7 +2801,7 @@
 		shell.append(panel, rail, resize);
 		shadow.append(style, shell);
 		document.body.append(host);
-		let space = reservePageSpace(settings.collapsed ? 24 : settings.width);
+		let space = reservePageSpace(settings.collapsed ? 24 : settings.width, settings.side);
 		const stopTheme = observeTheme((dark) => host.setAttribute("data-theme", dark ? "dark" : "light"));
 		const viewListeners = new Set();
 		const settingsListeners = new Set();
@@ -2852,16 +2911,6 @@
 			setSearchOpen(true);
 			search.focus();
 		}
-		function updateLayout() {
-			host.style.width = (settings.collapsed ? 24 : settings.width) + "px";
-			shell.classList.toggle("collapsed", settings.collapsed);
-			resize.setAttribute("aria-valuenow", String(settings.width));
-			space.setWidth(settings.collapsed ? 24 : settings.width);
-			if (!settings.collapsed) {
-				restorePosition();
-				renderWindow(true);
-			}
-		}
 		function settingsChanged() {
 			for (const listener of settingsListeners) listener({ ...settings });
 		}
@@ -2871,6 +2920,37 @@
 			settings.collapsed = collapsed;
 			updateLayout();
 			settingsChanged();
+		}
+		function setSide(next) {
+			if (settings.side === next) return;
+			capture();
+			settings.side = next;
+			side.value = next;
+			updateLayout(false);
+			settingsChanged();
+		}
+		function renderSideToggle() {
+			const target = settings.side === "left" ? "right" : "left";
+			const label = t(target === "right" ? "Move sidebar to right" : "Move sidebar to left");
+			switchSide.setAttribute("aria-label", label);
+			switchSide.title = label;
+			switchSide.replaceChildren(svgIcon(target === "right" ? "panelRight" : "panelLeft"));
+		}
+		function updateLayout(render = true) {
+			host.style.width = (settings.collapsed ? 24 : settings.width) + "px";
+			host.style.left = settings.side === "left" ? "0px" : "";
+			host.style.right = settings.side === "right" ? "0px" : "";
+			host.dataset.side = settings.side;
+			rail.textContent = renderText(msg(settings.side === "right" ? "‹ FILES" : "FILES ›"));
+			renderSideToggle();
+			shell.classList.toggle("collapsed", settings.collapsed);
+			resize.setAttribute("aria-valuenow", String(settings.width));
+			space.setWidth(settings.collapsed ? 24 : settings.width);
+			space.setSide(settings.side);
+			if (render && !settings.collapsed) {
+				restorePosition();
+				renderWindow(true);
+			}
 		}
 		const renderState = {
 			get index() {
@@ -3022,6 +3102,7 @@
 		locate.addEventListener("click", locateCurrent);
 		collapse.addEventListener("click", () => setCollapsed(true));
 		rail.addEventListener("click", () => setCollapsed(false));
+		switchSide.addEventListener("click", () => setSide(settings.side === "left" ? "right" : "left"));
 		function showSettings(open) {
 			if (open) {
 				capture();
@@ -3055,6 +3136,7 @@
 			updateIcons();
 			settingsChanged();
 		});
+		side.addEventListener("change", () => setSide(side.value));
 		resume.addEventListener("click", () => {
 			for (const listener of resumeListeners) listener();
 		});
@@ -3073,20 +3155,22 @@
 		}, { passive: true });
 		const resizeObserver = new ResizeObserver(() => renderWindow(true));
 		resizeObserver.observe(viewport);
-		let dragging = false;
+		let dragging = false, dragStartX = 0, dragStartWidth = settings.width;
 		const setWidth = (width) => {
 			settings.width = Math.round(Math.max(200, Math.min(480, width)));
-			updateLayout();
+			updateLayout(false);
 			settingsChanged();
 		};
 		resize.addEventListener("pointerdown", (event) => {
 			if (event.button !== 0) return;
 			dragging = true;
+			dragStartX = event.clientX;
+			dragStartWidth = settings.width;
 			resize.setPointerCapture(event.pointerId);
 			event.preventDefault();
 		});
 		resize.addEventListener("pointermove", (event) => {
-			if (dragging) setWidth(event.clientX);
+			if (dragging) setWidth(dragStartWidth + (settings.side === "left" ? event.clientX - dragStartX : dragStartX - event.clientX));
 		});
 		resize.addEventListener("pointerup", () => {
 			dragging = false;
@@ -3096,7 +3180,8 @@
 		});
 		resize.addEventListener("keydown", (event) => {
 			if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-				setWidth(settings.width + (event.key === "ArrowLeft" ? -20 : 20));
+				const delta = event.key === "ArrowRight" ? 20 : -20;
+				setWidth(settings.width + (settings.side === "left" ? delta : -delta));
 				event.preventDefault();
 			}
 		});
@@ -3108,14 +3193,17 @@
 				repositoryBar.title = t("Repository");
 			}
 			renderSettingsToggle();
+			renderSideToggle();
 			renderStatus();
 			renderAuth();
 			renderDirectoryCache();
 			connectionStatus.textContent = renderText(connectionMessage);
 			iconThemeStatus.textContent = renderText(iconThemeMessage);
+			updateLayout(false);
 			renderTree();
 		});
 		renderSettingsToggle();
+		renderSideToggle();
 		renderAuth();
 		renderStatus();
 		updateLayout();
@@ -3125,7 +3213,7 @@
 				if (host.isConnected) return;
 				space.destroy();
 				document.body.append(host);
-				space = reservePageSpace(settings.collapsed ? 24 : settings.width);
+				space = reservePageSpace(settings.collapsed ? 24 : settings.width, settings.side);
 				restorePosition();
 				renderWindow(true);
 			},
@@ -3162,14 +3250,17 @@
 				renderStatus();
 			},
 			setSettings(next) {
-				const layoutChanged = settings.collapsed !== next.collapsed || settings.width !== next.width;
+				const previousSide = settings.side;
+				const layoutChanged = settings.collapsed !== next.collapsed || settings.width !== next.width || settings.side !== next.side;
 				const iconThemeChanged = settings.iconTheme !== next.iconTheme;
 				if (next.collapsed && !settings.collapsed) capture();
+				if (next.side !== previousSide && !next.collapsed) capture();
 				settings = { ...next };
 				shortcuts.checked = settings.shortcutsEnabled;
 				language.value = settings.language;
 				iconTheme.value = settings.iconTheme;
-				if (layoutChanged) updateLayout();
+				side.value = settings.side;
+				if (layoutChanged) updateLayout(false);
 				if (iconThemeChanged) updateIcons();
 			},
 			setCollapsed,
