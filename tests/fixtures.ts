@@ -1,4 +1,5 @@
 import type { RepoContext, TreeEntry } from '../src/types';
+export function settleTree(): Promise<void> { const { promise, resolve } = Promise.withResolvers<void>(); requestAnimationFrame(() => resolve()); return promise; }
 export const sha = (n: number) => n.toString(16).padStart(40, '0');
 export const context: RepoContext = { owner: 'example', repo: 'repo', repoId: 1, visibility: 'public', refName: 'main', refKind: 'branch', commitSha: sha(1), rootTreeSha: sha(2), path: '', view: 'root' };
 export const entry = (path: string, type: TreeEntry['type'] = 'blob', id = 3): TreeEntry => ({ path, name: path.slice(path.lastIndexOf('/') + 1), sha: sha(id), mode: type === 'tree' ? '040000' : '100644', type });

@@ -12,7 +12,7 @@ import { defaultSettings, readSettings, writeSettings } from '../src/settings';
 import * as settings from '../src/settings';
 import { TreeIndex } from '../src/tree-index';
 import type { Settings, SidebarHandle } from '../src/types';
-import { codePage, context, entry, sha } from './fixtures';
+import { codePage, context, entry, settleTree, sha } from './fixtures';
 import { setLanguage } from '../src/i18n';
 import { deferred, GM, GM_setValue, menus, requests, setHttpHandler, values } from './gm';
 import { loadFileIconTheme } from '../src/file-icons';
@@ -43,24 +43,24 @@ it('keeps the empty-results flex region hidden during initial loading', () => {
   expect(root().querySelector<HTMLElement>('.no-results')?.hidden).toBe(true);
 });
 
-it('initial loading releases the tree when paths arrive, even while background loading continues', () => {
+it('initial loading releases the tree when paths arrive, even while background loading continues', async () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context });
   const loading = root().querySelector<HTMLElement>('.tree-loading');
   expect(loading?.hidden).toBe(false); expect(viewport().getAttribute('aria-busy')).toBe('true');
-  sidebar.setIndex({ ...data(), state: 'loading', pending: 1 });
+  sidebar.setIndex({ ...data(), state: 'loading', pending: 1 }); await settleTree();
   expect(loading?.hidden).toBe(true); expect(viewport().getAttribute('aria-busy')).toBe('false');
-  expect(root().querySelector<HTMLElement>('.canvas')!.hidden).toBe(false); expect(paths()).toContain('docs');
+  await settleTree(); expect(paths()).toContain('docs');
 });
-it('a failed load stops the whole-tree loading indicator and a new load can restart it', () => {
+it('a failed load stops the whole-tree loading indicator and a new load can restart it', async () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context });
   const loading = root().querySelector<HTMLElement>('.tree-loading');
-  sidebar.setIndex({ entries: new Map(), children: new Map(), state: 'failed', pending: 0, reason: 'Connection failed' });
+  sidebar.setIndex({ entries: new Map(), children: new Map(), state: 'failed', pending: 0, reason: 'Connection failed' }); await settleTree();
   expect(loading?.hidden).toBe(true); expect(viewport().getAttribute('aria-busy')).toBe('false');
   expect(root().querySelector('.status')?.getAttribute('title')).toContain('Connection failed');
   expect(root().querySelector('.tree-message')?.textContent || '').toContain('Connection failed');
-  sidebar.setIndex({ entries: new Map(), children: new Map(), state: 'loading', pending: 0 });
+  sidebar.setIndex({ entries: new Map(), children: new Map(), state: 'loading', pending: 0 }); await settleTree();
   expect(loading?.hidden).toBe(false);
-  sidebar.setIndex(data()); expect(loading?.hidden).toBe(true); expect(viewport().getAttribute('aria-busy')).toBe('false');
+  sidebar.setIndex(data()); await settleTree(); expect(loading?.hidden).toBe(true); expect(viewport().getAttribute('aria-busy')).toBe('false');
   expect(root().querySelector<HTMLElement>('.tree-message')?.hidden).toBe(true);
 });
 it('rotates the loading icon continuously while the directory index loads', () => {
@@ -71,33 +71,33 @@ it('rotates the loading icon continuously while the directory index loads', () =
 
 
 it('searchRoundTripRestoresBothViews', async () => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
-  sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 24, anchorPath: 'docs/help.md', anchorOffset: 0 }, search: null });
-  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click();
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
+  sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 24, anchorPath: 'docs/help.md', anchorOffset: 0 }, search: null }); await settleTree();
+  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); await settleTree();
   viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await new Promise(done => setTimeout(done, 0));
   const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file00.ts"]')!;
   expect(file.href).toBe('https://github.com/example/repo/blob/main/src/auth/file00.ts');
   const pageDelegate = (event: MouseEvent) => { if (event.target instanceof HTMLAnchorElement) event.preventDefault(); };
   document.addEventListener('click', pageDelegate); try { file.click(); } finally { document.removeEventListener('click', pageDelegate); }
   const before = sidebar.getView(), scope = await readAuthScope(); await writeView(context, scope, before); sidebar.destroy();
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView((await readView(context, scope))!); sidebar.setIndex(data());
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView((await readView(context, scope))!); await settleTree(); sidebar.setIndex(data()); await settleTree();
   expect(query().value).toBe('auth'); expect(sidebar.getView()).toEqual(before); expect(viewport().scrollTop).toBe(48);
   expect(root().querySelector<HTMLElement>('.search-bar')!.hidden).toBe(false);
-  root().querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click();
+  root().querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click(); await settleTree();
   expect(sidebar.getView().browsing.expanded).toEqual(['docs']); expect(viewport().scrollTop).toBe(24); expect(paths()).toContain('docs/help.md'); expect(paths()).not.toContain('src/auth');
 });
 it('fileNavigationKeepsQueryAndScroll and reuses the same preload', async () => {
   codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
-  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await new Promise(done => setTimeout(done, 0));
+  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); await settleTree(); viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await new Promise(done => setTimeout(done, 0));
   codePage('src/auth/file00.ts'); document.dispatchEvent(new Event('turbo:load'));
   await vi.waitFor(() => expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('src/auth/file00.ts'));
   expect(query().value).toBe('auth'); expect(viewport().scrollTop).toBe(48); expect(requests.filter(r => r.url.includes('/git/trees/'))).toHaveLength(1);
 });
 it('keeps the navigation progress active until the right page content loads', async () => {
   codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
-  root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click();
+  root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click(); await settleTree();
   const reply = deferred<Response>(); vi.spyOn(globalThis, 'fetch').mockReturnValue(reply.promise);
-  root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!.click();
+  root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!.click(); await settleTree();
   expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('docs/help.md');
   expect(document.querySelector<HTMLElement>('#opsgittrees-progress')?.hidden).toBe(false);
   const progress = document.querySelector<HTMLElement>('#opsgittrees-progress')!;
@@ -128,11 +128,11 @@ it('keeps the navigation progress active until the right page content loads', as
   await vi.waitFor(() => expect(document.querySelector<HTMLElement>('#opsgittrees-progress')?.hidden).toBe(true));
   expect(requests.filter(request => request.url.includes('/git/trees/'))).toHaveLength(1);
 });
-it('selects a file immediately when its primary link is clicked', () => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); sidebar.setIndex(data());
+it('selects a file immediately when its primary link is clicked', async () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); await settleTree(); sidebar.setIndex(data()); await settleTree();
   try {
     const file = root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!;
-    file.click();
+    file.click(); await settleTree();
     expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('docs/help.md');
   } finally { history.replaceState(null, '', 'https://github.com/example/repo'); }
 });
@@ -147,8 +147,8 @@ it('relays navigation through GitHub history routing', () => {
     expect(popstates).toBe(1);
   } finally { window.removeEventListener('popstate', onPopstate); history.replaceState(null, '', before); }
 });
-it('delegates plain file clicks through a light-DOM anchor', () => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); sidebar.setIndex(data());
+it('delegates plain file clicks through a light-DOM anchor', async () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); await settleTree(); sidebar.setIndex(data()); await settleTree();
   try {
     const file = root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!;
     file.click();
@@ -158,8 +158,8 @@ it('delegates plain file clicks through a light-DOM anchor', () => {
 
 it.each([
   { label: 'Ctrl', ctrlKey: true }, { label: 'Meta', metaKey: true }, { label: 'Shift', shiftKey: true }, { label: 'Alt', altKey: true }, { label: 'middle', button: 1 },
-])('$label-clicks keep native link handling', ({ ctrlKey, metaKey, shiftKey, altKey, button }) => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); sidebar.setIndex(data());
+])('$label-clicks keep native link handling', async ({ ctrlKey, metaKey, shiftKey, altKey, button }) => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 0, anchorPath: null, anchorOffset: 0 }, search: null }); await settleTree(); sidebar.setIndex(data()); await settleTree();
   let relayed = 0;
   const delegate = (event: MouseEvent) => { if (event.target instanceof HTMLAnchorElement) { relayed++; event.preventDefault(); } else event.preventDefault(); };
   document.addEventListener('click', delegate);
@@ -187,7 +187,7 @@ it.each([
     Object.defineProperty(response, 'url', { value: target.href }); return response;
   });
   app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
-  root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click();
+  root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click(); await settleTree();
   expect(root().querySelector<HTMLAnchorElement>('[data-path="docs/help.md"]')!.href).toBe(file);
   root().querySelector<HTMLButtonElement>('[aria-label="Open navigation settings"]')!.click();
   root().querySelector<HTMLButtonElement>('[aria-label="Open Token configuration dialog"]')!.click();
@@ -197,7 +197,7 @@ it.each([
 });
 it('stale SPA embedded data resolves the actual page and keeps the current reading state', async () => {
   codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
-  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click();
+  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); await settleTree();
   viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await new Promise(done => setTimeout(done, 0));
   const doc = document.implementation.createHTMLDocument();
   const source = document.querySelector('react-app')!.cloneNode(true) as Element;
@@ -420,7 +420,7 @@ it('initial deep-file positioning never overrides a saved collapsed preference',
   await writeSettings({ ...defaultSettings, collapsed: true }); codePage('src/auth/file00.ts'); api();
   app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
   expect(root().querySelector('.shell')?.classList.contains('collapsed')).toBe(true);
-  menus.get('OpsGitTrees: Open file navigation')!();
+  menus.get('OpsGitTrees: Open file navigation')!(); await settleTree();
   expect(paths()).toContain('src/auth/file00.ts');
 });
 it('leaving a repository for account settings restores the original layout', async () => {
@@ -431,7 +431,7 @@ it('leaving a repository for account settings restores the original layout', asy
 });
 it('reattaches after GitHub replaces page nodes without losing the current search or index', async () => {
   codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
-  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click();
+  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); await settleTree();
   document.getElementById('opsgittrees')!.remove();
   codePage('src/auth/file00.ts'); document.dispatchEvent(new Event('turbo:load'));
   await vi.waitFor(() => expect(document.querySelector('#opsgittrees')).not.toBeNull());
@@ -462,14 +462,14 @@ it('a Token configured in another tab is used for public API requests without an
   await vi.waitFor(() => expect(status()).toContain('paused'));
   expect(paths()).not.toContain('available.ts');
 });
-it('a quota notice preserves loaded paths and hides anonymous advice once a Token is present', () => {
+it('a quota notice preserves loaded paths and hides anonymous advice once a Token is present', async () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context });
-  sidebar.setIndex({ ...data(), state: 'paused', reason: 'Request quota is low', canResume: true, resumeAt: Date.now() + 60000 });
+  sidebar.setIndex({ ...data(), state: 'paused', reason: 'Request quota is low', canResume: true, resumeAt: Date.now() + 60000 }); await settleTree();
   const message = root().querySelector<HTMLElement>('.tree-message');
   expect(message?.textContent || '').toContain('Request quota is low'); expect(message?.hidden).toBe(false);
   expect(root().querySelector<HTMLElement>('.tree-retry-time')?.hidden).toBe(false);
   expect(viewport().getAttribute('aria-busy')).toBe('false');
-  root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click(); expect(paths()).toContain('docs/help.md');
+  root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click(); await settleTree(); expect(paths()).toContain('docs/help.md');
   sidebar.setAuth({ id: 'token-user', login: 'api-user', authenticated: true });
   expect(root().querySelector<HTMLElement>('.tree-auth-hint')?.hidden).toBe(true);
   root().querySelector<HTMLButtonElement>('[aria-label="Open navigation settings"]')!.click();
@@ -531,11 +531,11 @@ it('browser Chinese, saved English and remote language changes preserve the curr
 });
 
 it.each(['material', 'atom'] as const)('switches %s filename icons in place without disturbing the current filtered view', async theme => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
-  sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 24, anchorPath: 'docs/help.md', anchorOffset: 0 }, search: null });
-  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click();
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
+  sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 24, anchorPath: 'docs/help.md', anchorOffset: 0 }, search: null }); await settleTree();
+  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); await settleTree();
   viewport().scrollTop = 240; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(paths()).toContain('src/auth/file30.ts'));
-  sidebar.setCurrentPath('src/auth/file10.ts');
+  sidebar.setCurrentPath('src/auth/file10.ts'); await settleTree();
   const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file10.ts"]')!; file.focus();
   const before = sidebar.getView(), beforePaths = paths(), beforeIcon = iconMarkup('src/auth/file10.ts'), requestCount = requests.length;
   let visibleChanges = 0, viewChanges = 0; const settingsChanges: string[] = [];
@@ -583,15 +583,15 @@ it('remote sidebar position notifications move the live layout without replacing
   expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
 });
 
-it('a remote theme change while collapsed uses the replacement index when reopened', () => {
+it('a remote theme change while collapsed uses the replacement index when reopened', async () => {
   const initial = new TreeIndex(); initial.add([entry('initial.ts')]);
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(initial.view('complete'));
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(initial.view('complete')); await settleTree();
   const defaultIcon = iconMarkup('initial.ts');
   sidebar.setCollapsed(true);
-  sidebar.setIndex(new TreeIndex().view('loading'));
+  sidebar.setIndex(new TreeIndex().view('loading')); await settleTree();
   sidebar.setSettings({ ...defaultSettings, collapsed: true, iconTheme: 'atom' });
-  const replacement = new TreeIndex(); replacement.add([entry('replacement.ts')]); sidebar.setIndex(replacement.view('complete'));
-  sidebar.setCollapsed(false);
+  const replacement = new TreeIndex(); replacement.add([entry('replacement.ts')]); sidebar.setIndex(replacement.view('complete')); await settleTree();
+  sidebar.setCollapsed(false); await settleTree();
   expect(paths()).toEqual(['replacement.ts']); expect(iconTheme().value).toBe('atom');
   expect(iconMarkup('replacement.ts')).not.toBe(defaultIcon);
 });
@@ -673,9 +673,9 @@ it('closing the Token dialog cancels a repository check and its late response ca
 });
 
 it('the header settings round trip keeps the filtered tree and its reading position', async () => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
   await search('auth');
-  root().querySelector('[data-path="src/auth"] svg')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  root().querySelector('[data-path="src/auth"] svg')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await settleTree();
   viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await new Promise(done => setTimeout(done, 0));
   const before = sidebar.getView();
   root().querySelector<HTMLButtonElement>('[aria-label="Open navigation settings"]')!.click();
@@ -686,9 +686,9 @@ it('the header settings round trip keeps the filtered tree and its reading posit
   expect(sidebar.getView()).toEqual(before); expect(viewport().scrollTop).toBe(48);
 });
 it('switching sidebar side preserves the live tree, focus and reading state without replacing rows', async () => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
-  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click();
-  viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(sidebar!.getView().search?.view.scrollTop).toBe(48));
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
+  await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); await settleTree();
+  viewport().scrollTop = 48; viewport().dispatchEvent(new Event('scroll')); await settleTree(); await vi.waitFor(() => expect(sidebar!.getView().search?.view.scrollTop).toBe(48));
   const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file10.ts"]')!; file.focus();
   const before = sidebar.getView(), beforePaths = paths(), requestCount = requests.length;
   const submitted: Settings['side'][] = []; sidebar.onSettingsChange(next => submitted.push(next.side));
@@ -713,15 +713,39 @@ it('right-side resize follows visual direction and collapsed rail stays on the r
   expect(root().querySelector('.rail')?.textContent).toBe('‹ FILES');
   expect(document.querySelector<HTMLElement>('#opsgittrees')!.dataset.side).toBe('right');
 });
-it('reuses unaffected tree rows when a directory is expanded and collapsed', () => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
+it('reuses unaffected tree rows when a directory is expanded and collapsed', async () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
   const docs = root().querySelector<HTMLElement>('[data-path="docs"]')!;
   const source = root().querySelector<HTMLButtonElement>('[data-path="src"]')!;
-  source.click();
+  source.click(); await settleTree();
   expect(root().querySelector<HTMLElement>('[data-path="docs"]')).toBe(docs);
-  source.click();
+  source.click(); await settleTree();
   expect(root().querySelector<HTMLElement>('[data-path="docs"]')).toBe(docs);
 });
+it.each(['default', 'material', 'atom'] as const)('coalesces rapid folder toggles with %s icons and bounds rendered rows while scrolling', async theme => {
+  const index = new TreeIndex();
+  index.add([entry('a', 'tree'), ...Array.from({ length: 1000 }, (_, i) => entry('a/file' + String(i).padStart(4, '0') + '.ts')), entry('z', 'tree'), entry('z/last.ts')]);
+  sidebar = mountSidebar({ ...defaultSettings, iconTheme: theme }); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(index.view('complete')); await settleTree();
+  const folder = root().querySelector<HTMLButtonElement>('[data-path="a"]')!, icon = folder.querySelector('.file-icon');
+  folder.focus(); const requestCount = requests.length;
+  for (let i = 0; i < 31; i++) folder.click();
+  await settleTree();
+  expect(folder.getAttribute('aria-expanded')).toBe('true'); expect(paths()).toContain('a/file0000.ts');
+  expect(root().activeElement).toBe(folder); expect(root().querySelector('[data-path="a"]')).toBe(folder);
+  expect(root().querySelectorAll('.tree-row').length).toBeLessThan(150);
+  viewport().scrollTop = 20000; viewport().dispatchEvent(new Event('scroll')); await settleTree();
+  expect(paths()).toContain('a/file0833.ts'); expect(paths()).not.toContain('a/file0000.ts');
+  expect(root().querySelectorAll('.tree-row').length).toBeLessThan(150);
+  const file = root().querySelector<HTMLAnchorElement>('[data-path="a/file0833.ts"]')!;
+  expect(file.href).toBe('https://github.com/example/repo/blob/main/a/file0833.ts');
+  viewport().scrollTop = 0; viewport().dispatchEvent(new Event('scroll')); await settleTree();
+  const reopened = root().querySelector<HTMLButtonElement>('[data-path="a"]')!;
+  reopened.click(); await settleTree();
+  expect(paths()).toEqual(['a', 'z']); expect(sidebar.getView().browsing.expanded).not.toContain('a');
+  expect(root().querySelector<HTMLElement>('.canvas')!.style.height).toBe('48px');
+  expect(requests).toHaveLength(requestCount); expect(icon?.isConnected).toBe(false);
+});
+
 it('footer position button flips docking side and submits the global setting', () => {
   sidebar = mountSidebar(defaultSettings);
   const changes: Settings['side'][] = []; sidebar.onSettingsChange(next => changes.push(next.side));
@@ -765,7 +789,7 @@ it('sidebar side changes persist through the settings controller and refresh', a
   expect(root().querySelectorAll<HTMLSelectElement>('.settings select')[2]!.value).toBe('right');
 });
 it('settings clear directory caches without losing the live filtered tree or saved reading state', async () => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
   await search('auth'); viewport().scrollTop = 48;
   const before = sidebar.getView(), beforePaths = paths(), scope = await readAuthScope();
   await writeView(context, scope, before);
@@ -812,15 +836,15 @@ it('a cache-count failure does not claim zero or prevent a later manual clear', 
 
 
 it('on-demand search keeps active filters visible and Escape restores browsing before closing', async () => {
-  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
-  sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 24, anchorPath: 'docs/help.md', anchorOffset: 0 }, search: null });
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
+  sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 24, anchorPath: 'docs/help.md', anchorOffset: 0 }, search: null }); await settleTree();
   const bar = root().querySelector<HTMLElement>('.search-bar')!;
   expect(bar.hidden).toBe(true);
   sidebar.focusSearch(); expect(bar.hidden).toBe(false); expect(root().activeElement).toBe(query());
   await search('auth');
   const toggle = root().querySelector<HTMLButtonElement>('button[aria-label="Find a file or path"]')!;
   toggle.click(); expect(bar.hidden).toBe(false); expect(query().value).toBe('auth');
-  query().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  query().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settleTree();
   expect(query().value).toBe(''); expect(sidebar.getView().search).toBeNull();
   expect(paths()).toContain('docs/help.md'); expect(viewport().scrollTop).toBe(24); expect(bar.hidden).toBe(false);
   query().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));

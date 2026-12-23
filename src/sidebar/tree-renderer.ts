@@ -1,3 +1,7 @@
+import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } from '@tanstack/virtual-core';
+import { html, render } from 'lit';
+import { guard } from 'lit/directives/guard.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { FileIconTheme, IndexView, PageContext, TreeEntry } from '../types';
 import { fileUrl, parentDirectoryUrl } from '../page';
 import { fileIcon } from '../file-icons';
@@ -20,104 +24,60 @@ interface TreeRowCallbacks {
   navigate(path: string, href: string): void;
   visible(paths: readonly string[]): void;
 }
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag); node.className = className; if (text !== undefined) node.textContent = text; return node;
-}
 
-function createRow(entry: TreeEntry, callbacks: TreeRowCallbacks): HTMLElement {
-  const row = entry.type === 'tree' ? element('button') : element('a');
-  if (row instanceof HTMLButtonElement) {
-    row.type = 'button';
-    row.addEventListener('click', () => callbacks.toggle(row.dataset.path!));
-  } else {
-    row.addEventListener('click', event => {
-      const link = row as HTMLAnchorElement;
-      callbacks.capture();
-      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault(); callbacks.navigate(link.dataset.path!, link.href);
+export function createTreeRenderer(viewport: HTMLElement, spacer: HTMLElement, rows: HTMLElement, callbacks: TreeRowCallbacks) {
+  let current: TreeRenderState | undefined, iconRevision = 0;
+  let lastPaths: readonly string[] | undefined, lastFirst = -1, lastLast = -1;
+  const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
+    count: 0, getScrollElement: () => viewport, estimateSize: () => rowHeight, overscan: 8,
+    observeElementRect, observeElementOffset, scrollToFn: elementScroll, onChange: () => paint(),
+  });
+  const stop = virtualizer._didMount();
+  virtualizer._willUpdate();
+  const content = (entry: TreeEntry, open: boolean, depth: number, theme: FileIconTheme) => html`
+    <span class="indent-guides" aria-hidden="true" style=${'width:' + (depth - 1) * 12 + 'px'}></span>
+    <span class="expander" aria-hidden="true">${guard([entry.type, open], () => entry.type === 'tree' ? svgIcon(open ? 'down' : 'right') : null)}</span>
+    ${guard([entry.path, entry.type, entry.mode, theme, open, iconRevision], () => fileIcon(entry, theme, open))}
+    <span class="file-name">${entry.name}</span>`;
+  function renderItem(path: string, top: number, state: TreeRenderState) {
+    const entry = state.index.entries.get(path)!, open = state.expanded.has(path), depth = path.split('/').length;
+    const selected = path === state.currentPath, style = 'top:' + top + 'px;padding-left:' + (8 + (depth - 1) * 12) + 'px';
+    return entry.type === 'tree' ? html`
+      <button type="button" class=${'tree-row' + (selected ? ' current' : '')} data-path=${path} role="treeitem"
+        aria-level=${depth} aria-selected=${String(selected)} aria-expanded=${String(open)} aria-label=${entry.name}
+        title=${path} style=${style} @click=${() => callbacks.toggle(path)}>${content(entry, open, depth, state.iconTheme)}</button>` : html`
+      <a class=${'tree-row' + (selected ? ' current' : '')} data-path=${path} role="treeitem" aria-level=${depth}
+        aria-selected=${String(selected)} aria-label=${entry.type === 'commit' ? t('{name} (submodule; open parent directory on GitHub)', { name: entry.name }) : entry.name}
+        title=${path} style=${style} href=${state.context ? entry.type === 'commit' ? parentDirectoryUrl(state.context, path) : fileUrl(state.context, path) : '#'}
+        @click=${(event: MouseEvent) => {
+          callbacks.capture();
+          if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault(); callbacks.navigate(path, (event.currentTarget as HTMLAnchorElement).href);
+        }}>${content(entry, open, depth, state.iconTheme)}</a>`;
+  }
+  function paint(): void {
+    const state = current;
+    if (!state) return;
+    measureSync('tree.dom.render', state.paths.length, () => {
+      virtualizer.setOptions({ ...virtualizer.options, count: state.paths.length });
+      // Native reading-position restoration is synchronous, before its scroll event.
+      virtualizer.scrollOffset = viewport.scrollTop;
+      const items = virtualizer.getVirtualItems(), origin = items[0]?.start || 0;
+      const first = items[0]?.index ?? -1, last = items[items.length - 1]?.index ?? -1;
+      spacer.style.height = virtualizer.getTotalSize() + 'px';
+      rows.style.transform = 'translateY(' + origin + 'px)';
+      rows.style.height = items.length ? items[items.length - 1]!.end - origin + 'px' : '0px';
+      countPerformance('tree.dom.rows', items.length);
+      render(repeat(items, item => state.paths[item.index]!, item => renderItem(state.paths[item.index]!, item.start - origin, state)), rows);
+      if (lastPaths !== state.paths || first !== lastFirst || last !== lastLast) {
+        lastPaths = state.paths; lastFirst = first; lastLast = last;
+        callbacks.visible(first < 0 ? [] : state.paths.slice(first, last + 1));
+      }
     });
   }
-  const guides = element('span', 'indent-guides'); guides.setAttribute('aria-hidden', 'true');
-  const expander = element('span', 'expander');
-  const icon = element('span', 'file-icon');
-  const name = element('span', 'file-name');
-  row.append(guides, expander, icon, name);
-  return row;
-}
-
-function updateRow(row: HTMLElement, path: string, entry: TreeEntry, state: TreeRenderState, index: number): void {
-  const { expanded, context, currentPath, iconTheme } = state;
-  const depth = path.split('/').length;
-  row.className = 'tree-row' + (path === currentPath ? ' current' : ''); row.dataset.path = path;
-  row.style.top = index * rowHeight + 'px'; row.style.paddingLeft = (8 + (depth - 1) * 12) + 'px';
-  row.setAttribute('role', 'treeitem'); row.setAttribute('aria-level', String(depth)); row.setAttribute('aria-selected', String(path === currentPath)); row.title = path;
-  const guides = row.querySelector<HTMLElement>('.indent-guides')!; guides.style.width = (depth - 1) * 12 + 'px';
-  const open = expanded.has(path), expander = row.querySelector<HTMLElement>('.expander')!;
-  const expanderKey = entry.type === 'tree' ? String(open) : '';
-  if (row.dataset.expanderKey !== expanderKey) {
-    if (entry.type === 'tree') expander.replaceChildren(svgIcon(open ? 'down' : 'right'));
-    else expander.replaceChildren();
-    row.dataset.expanderKey = expanderKey;
-  }
-  if (entry.type === 'tree') {
-    row.setAttribute('aria-label', entry.name); row.setAttribute('aria-expanded', String(open)); row.removeAttribute('href');
-  } else {
-    const link = row as HTMLAnchorElement;
-    link.href = context ? entry.type === 'commit' ? parentDirectoryUrl(context, path) : fileUrl(context, path) : '#';
-    if (entry.type === 'commit') link.setAttribute('aria-label', t('{name} (submodule; open parent directory on GitHub)', { name: entry.name }));
-    else link.removeAttribute('aria-label');
-    row.removeAttribute('aria-expanded');
-  }
-  const iconKey = iconTheme + '\0' + path + '\0' + entry.type + '\0' + entry.mode + '\0' + String(open);
-  if (row.dataset.iconKey !== iconKey) {
-    row.querySelector('.file-icon')?.replaceWith(fileIcon(entry, iconTheme, open));
-    row.dataset.iconKey = iconKey;
-  }
-  const name = row.querySelector<HTMLElement>('.file-name')!;
-  if (name.textContent !== entry.name) name.textContent = entry.name;
-}
-
-export function createTreeRenderer(viewport: HTMLElement, canvas: HTMLElement, shadow: ShadowRoot, callbacks: TreeRowCallbacks) {
-  let lastStart = -1, lastEnd = -1;
   return {
-    render(state: TreeRenderState, force = false): void {
-      measureSync('tree.dom.render', state.paths.length, () => {
-        const { index, paths } = state;
-        const start = Math.max(0, Math.floor(viewport.scrollTop / rowHeight) - 8);
-        const end = Math.min(paths.length, Math.ceil((viewport.scrollTop + (viewport.clientHeight || 480)) / rowHeight) + 8);
-        if (!force && start === lastStart && end === lastEnd) { countPerformance('tree.dom.skipped'); return; }
-        countPerformance('tree.dom.rows', end - start);
-        lastStart = start; lastEnd = end;
-        const focused = (shadow.activeElement as HTMLElement | null)?.dataset.path;
-        const old = new Map<string, HTMLElement>();
-        for (const child of [...canvas.children] as HTMLElement[]) if (child.dataset.path) old.set(child.dataset.path, child);
-        const next = new Set<HTMLElement>();
-        for (let i = start; i < end; i++) {
-          const path = paths[i]!, entry = index.entries.get(path)!;
-          let row = old.get(path);
-          const isTree = entry.type === 'tree';
-          if (!row || (row instanceof HTMLButtonElement) !== isTree) row = createRow(entry, callbacks) as HTMLElement;
-          updateRow(row, path, entry, state, i); next.add(row);
-          const localIndex = i - start;
-          if (canvas.children[localIndex] !== row) canvas.insertBefore(row, canvas.children[localIndex] || null);
-        }
-        for (const child of [...canvas.children] as HTMLElement[]) if (!next.has(child)) child.remove();
-        if (focused && (shadow.activeElement as HTMLElement | null)?.dataset.path !== focused) measureSync('tree.focus.restore', 1, () => {
-          const target = [...canvas.querySelectorAll<HTMLElement>('[data-path]')].find(el => el.dataset.path === focused);
-          if (target) { target.focus({ preventScroll: true }); countPerformance('tree.focus.restored'); }
-        });
-        callbacks.visible(paths.slice(start, end));
-      });
-    },
-    repaintIcons(state: TreeRenderState): void {
-      measureSync('tree.icons.repaint', canvas.childElementCount, () => {
-        for (const row of [...canvas.children] as HTMLElement[]) {
-          const path = row.dataset.path!, entry = state.index.entries.get(path);
-          if (!entry) continue;
-          row.dataset.iconKey = '';
-          updateRow(row, path, entry, state, Number.parseInt(row.style.top, 10) / rowHeight);
-        }
-      });
-    },
+    render(state: TreeRenderState): void { current = state; paint(); },
+    repaintIcons(state: TreeRenderState): void { current = state; iconRevision++; paint(); },
+    destroy(): void { current = undefined; stop(); render(null, rows); },
   };
 }

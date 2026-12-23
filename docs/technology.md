@@ -225,6 +225,13 @@
 - Chrome 158／ScriptCat 1.5.2 真实页面清理后由 65 条降到 0 条；查询、完整目录、Token 状态、图标选择及快捷键设置保留，刷新后正常生成 2 条缓存并恢复阅读查询。中英文本、明暗设置、1379／900／400 px 视口下的设置区域和焦点裁剪检查已验收；不将这些结果扩大为所有页面卡顿均已消除。
 - sctl 更新请求返回 exit 2，但原 UUID 的更新时间已改变，刷新后真实页面执行了新缓存管理界面；更新生效与 CLI 失败回执分开记录，未重复安装。
 
+### 文件树虚拟渲染
+
+- 以 `@tanstack/virtual-core` 负责固定行高窗口计算，Lit `repeat` 按路径复用有限 DOM 行；滚动占位与实际行容器分离。连续展开／收缩合并到下一帧，减少同一帧内重复更新。
+- `tests/navigation.test.ts`、`tests/file-icon-loading.test.ts`、`tests/search.test.ts`、`tests/file-icons.test.ts`、`tests/page.test.ts` 共 125 项通过；`pnpm typecheck`、`pnpm build` 和 `node --check dist/opsgittrees.user.js` 通过。构建产物 267,289 bytes，版本仍为 0.1.8。
+- Ego／ScriptCat 公共仓库页面状态为 105 个路径、完整；展开 `src` 后收缩再展开可用，行节点数量随窗口限制在约 41 个，搜索 `tree-renderer` 能定位到对应文件；Material 图标与默认图标内容不同，测试后恢复默认图标、清空搜索、左侧 280px 展开状态。
+- `sctl install` 返回超时，随后读取的脚本元数据 `updatedAt` 未变化，不能确认新构建已安装。浏览器行为只记为当前页面实测，不作为新构建运行证明。真实页面中程序化设定滚动位置受浏览器／虚拟列表滚动调度影响，未完成稳定的大范围滚动验收；未做真实系统 CPU 曲线比较。
+
 ### 左右停靠与底部快速换边
 
 - 侧栏位置仍是全局 `Settings.side`，设置页选择器和底部换边按钮都调用同一侧栏更新与 `settingsChanged()` 路径；没有新增第二份位置状态、仓库级状态或重新加载目录索引。

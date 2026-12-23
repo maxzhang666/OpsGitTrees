@@ -54,10 +54,10 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   const footerInfo = element('div', 'footer-info'); footerInfo.append(element('div', 'brand', 'OpsGitTrees'), status);
   const footer = element('footer', 'footer'); footer.append(collapse, footerInfo, switchSide);
   const resume = action('Continue loading', 'Continue directory loading', 'resume'); resume.hidden = true;
-  const viewport = element('div', 'viewport'); viewport.setAttribute('role', 'tree'); translations.bind(viewport, msg('Repository files'), 'aria-label'); viewport.tabIndex = 0;
-  const canvas = element('div', 'canvas');
+  const viewport = element('div', 'viewport'); viewport.setAttribute('role', 'tree'); translations.bind(viewport, msg('Repository files'), 'aria-label'); viewport.tabIndex = 0; viewport.style.minHeight = '0';
+  const canvas = element('div', 'canvas'); canvas.setAttribute('aria-hidden', 'true');
+  const rows = element('div', 'tree-rows'); viewport.append(canvas, rows);
   const loading = element('div', 'tree-loading'); loading.setAttribute('aria-hidden', 'true'); loading.append(svgIcon('loading'), text('span', '', 'Loading repository index…'));
-  viewport.append(canvas, loading);
   const noResults = element('div', 'no-results'); noResults.hidden = true;
   const treeArea = element('div', 'tree-area');
   const treeMessage = element('section', 'tree-message'); treeMessage.hidden = true; treeMessage.setAttribute('role', 'region'); translations.bind(treeMessage, msg('Directory loading status'), 'aria-label');
@@ -66,7 +66,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   const authHint = text('p', 'tree-auth-hint', 'No Token configured: requests use the anonymous API quota. GitHub sign-in does not authorize the script. Wait or configure a read-only Token.');
   const messageToken = action('Manage Token…', 'Configure a read-only Token', 'message-token');
   const messageActions = element('div', 'tree-message-actions'); messageActions.append(resume, messageToken);
-  treeMessage.append(messageTitle, messageReason, retryTime, authHint, messageActions); treeArea.append(treeMessage, viewport, noResults);
+  treeMessage.append(messageTitle, messageReason, retryTime, authHint, messageActions); treeArea.append(treeMessage, viewport, loading, noResults);
   const settingsPanel = element('section', 'settings'); settingsPanel.hidden = true;
   const languageLabel = element('label', 'language-option'); languageLabel.append(text('span', '', 'Language'));
   const language = element('select'); translations.bind(language, msg('Interface language'), 'aria-label');
@@ -142,7 +142,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     status.textContent = contextMessage && index.state === 'loading' ? renderText(contextMessage) : index.state === 'empty' ? t('This repository is empty.') : index.state === 'loading' ? t('Loading repository index…') : t('{count} paths · {state}', { count: index.entries.size, state }) + (index.pending ? ' · ' + t('{count} pending', { count: index.pending }) : '') + (index.reason ? '\n' + renderText(index.reason) : '');
     status.title = status.textContent || '';
     const isLoading = index.state === 'loading' && index.entries.size === 0;
-    loading.hidden = !isLoading; canvas.hidden = isLoading; viewport.setAttribute('aria-busy', String(isLoading));
+    loading.hidden = !isLoading; viewport.setAttribute('aria-busy', String(isLoading));
     treeArea.classList.toggle('has-paths', index.entries.size > 0);
     treeMessage.hidden = !(index.state === 'paused' || index.state === 'failed' || (index.state === 'partial' && index.reason));
     if (!treeMessage.hidden) {
@@ -155,9 +155,9 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       authHint.hidden = !anonymousLimit; messageToken.hidden = !anonymousLimit;
     }
   }
-  let scrollFrame = 0;
+  let scrollFrame = 0, treeFrame = 0;
   let searchTimer: ReturnType<typeof setTimeout> | undefined, resumeTimer: ReturnType<typeof setTimeout> | undefined;
-  function capture() { if (!host.isConnected || settings.collapsed || viewport.hidden || !settingsPanel.hidden) return; model.captureScroll(viewport.scrollTop); }
+  function capture() { if (treeFrame || !host.isConnected || settings.collapsed || viewport.hidden || !settingsPanel.hidden) return; model.captureScroll(viewport.scrollTop); }
   function changed() { for (const listener of viewListeners) listener(); }
   function renderSettingsToggle() {
     const open = !settingsPanel.hidden, label = t(open ? 'Close navigation settings' : 'Open navigation settings');
@@ -165,7 +165,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     openSettings.replaceChildren(open ? closeSettingsIcon : settingsIcon);
   }
   function renderSearch() { searchBar.hidden = !settingsPanel.hidden || !searchOpen; openSearch.setAttribute('aria-expanded', String(!searchBar.hidden)); }
-  function setSearchOpen(open: boolean) { if (searchOpen === open) return; capture(); searchOpen = open; renderSearch(); restorePosition(); renderWindow(true); }
+  function setSearchOpen(open: boolean) { if (searchOpen === open) return; capture(); searchOpen = open; renderSearch(); restorePosition(); renderWindow(); }
   function focusSearch() { setCollapsed(false); showSettings(false); setSearchOpen(true); search.focus(); }
   function settingsChanged() { for (const listener of settingsListeners) listener({ ...settings }); }
   function setCollapsed(collapsed: boolean) { if (settings.collapsed === collapsed) return; if (collapsed) capture(); settings.collapsed = collapsed; updateLayout(); settingsChanged(); }
@@ -185,7 +185,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     renderSideToggle();
     shell.classList.toggle('collapsed', settings.collapsed); resize.setAttribute('aria-valuenow', String(settings.width));
     space.setWidth(settings.collapsed ? 24 : settings.width); space.setSide(settings.side);
-    if (render && !settings.collapsed) { restorePosition(); renderWindow(true); }
+    if (render && !settings.collapsed) { restorePosition(); renderWindow(); }
   }
   const renderState = {
     get index() { return model.index; },
@@ -195,12 +195,12 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     get currentPath() { return model.currentPath; },
     get iconTheme() { return settings.iconTheme; },
   };
-  const renderer = createTreeRenderer(viewport, canvas, shadow, {
+  const renderer = createTreeRenderer(viewport, canvas, rows, {
     capture, toggle,
     navigate(path, href) { setCurrentPath(path); changed(); for (const listener of navigateListeners) listener(href); relayPageNavigation(href); },
     visible(paths) { for (const listener of visibleListeners) listener(paths); },
   });
-  function renderWindow(force = false) { if (!destroyed && !settings.collapsed) renderer.render(renderState, force); }
+  function renderWindow() { if (!destroyed && !settings.collapsed) renderer.render(renderState); }
   function repaintIcons() { if (!destroyed && !settings.collapsed) renderer.repaintIcons(renderState); }
   function updateIcons() {
     const theme = settings.iconTheme, generation = ++iconGeneration;
@@ -217,21 +217,25 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   }
   function restorePosition() { viewport.scrollTop = model.scrollTop; }
   function renderTree() {
+    cancelAnimationFrame(treeFrame); treeFrame = 0;
     measureSync('sidebar.renderTree', model.paths.length, () => {
       const index = model.index;
       canvas.style.height = model.paths.length * rowHeight + 'px';
       noResults.textContent = model.paths.length ? '' : model.searching ? index.state === 'complete' ? t('No matching paths.') : t('No loaded paths match. The index is incomplete.') : index.state === 'complete' ? t('No files in this version.') : '';
       noResults.hidden = !noResults.textContent || !settingsPanel.hidden;
-      restorePosition(); renderWindow(true);
+      restorePosition(); renderWindow();
     });
   }
-  function toggle(path: string) { capture(); model.toggle(path); renderTree(); changed(); }
+  function toggle(path: string) {
+    capture(); model.toggle(path);
+    if (!treeFrame) treeFrame = requestAnimationFrame(() => { treeFrame = 0; renderTree(); changed(); });
+  }
   function queryChanged() {
     capture(); model.setQuery(search.value.trim());
     if (model.searching) searchOpen = true;
     renderSearch(); renderTree(); changed();
   }
-  function setCurrentPath(path: string) { model.setCurrentPath(path); if (!model.searching) renderTree(); else renderWindow(true); }
+  function setCurrentPath(path: string) { model.setCurrentPath(path); if (!model.searching) renderTree(); else renderWindow(); }
   function locateCurrent() {
     setCollapsed(false); showSettings(false); capture(); clearTimeout(searchTimer);
     model.locate(viewport.clientHeight); search.value = ''; searchOpen = false;
@@ -265,7 +269,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   function showSettings(open: boolean) {
     if (open) { capture(); void refreshDirectoryCache(); }
     settingsPanel.hidden = !open; treeArea.hidden = open; viewport.hidden = open; noResults.hidden = open || !noResults.textContent; renderSettingsToggle(); renderSearch();
-    if (!open) { restorePosition(); renderWindow(true); }
+    if (!open) { restorePosition(); renderWindow(); }
   }
   openSettings.addEventListener('click', () => showSettings(settingsPanel.hidden !== false));
   clearCache.addEventListener('click', () => { void refreshDirectoryCache(true); });
@@ -276,8 +280,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   resume.addEventListener('click', () => { for (const listener of resumeListeners) listener(); });
   const openToken = () => { for (const listener of manageListeners) listener(); };
   manageToken.addEventListener('click', openToken); messageToken.addEventListener('click', openToken);
-  viewport.addEventListener('scroll', () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; capture(); renderWindow(); changed(); }); }, { passive: true });
-  const resizeObserver = new ResizeObserver(() => renderWindow(true)); resizeObserver.observe(viewport);
+  viewport.addEventListener('scroll', () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; capture(); changed(); }); }, { passive: true });
   let dragging = false, dragStartX = 0, dragStartWidth = settings.width;
   const setWidth = (width: number) => { settings.width = Math.round(Math.max(200, Math.min(480, width))); updateLayout(false); settingsChanged(); };
   resize.addEventListener('pointerdown', event => { if (event.button !== 0) return; dragging = true; dragStartX = event.clientX; dragStartWidth = settings.width; resize.setPointerCapture(event.pointerId); event.preventDefault(); });
@@ -292,7 +295,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       if (host.isConnected) return;
       space.destroy(); document.body.append(host);
       space = reservePageSpace(settings.collapsed ? 24 : settings.width, settings.side);
-      restorePosition(); renderWindow(true);
+      restorePosition(); renderWindow();
     },
     setContext(state: PageState) {
       contextMessage = state.kind === 'unresolved' ? state.message : '';
@@ -334,6 +337,6 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     onVisiblePaths: listener => subscribe(visibleListeners, listener),
     setAuth(scope: AuthScope) { auth = scope; renderAuth(); renderStatus(); },
     setConnectionStatus(message) { connectionMessage = message; connectionStatus.textContent = renderText(message); },
-    destroy() { destroyed = true; clearTimeout(searchTimer); clearTimeout(resumeTimer); cancelAnimationFrame(scrollFrame); resizeObserver.disconnect(); stopTheme(); stopLanguage(); space.destroy(); host.remove(); viewListeners.clear(); settingsListeners.clear(); resumeListeners.clear(); manageListeners.clear(); navigateListeners.clear(); visibleListeners.clear(); },
+    destroy() { destroyed = true; clearTimeout(searchTimer); clearTimeout(resumeTimer); cancelAnimationFrame(scrollFrame); cancelAnimationFrame(treeFrame); renderer.destroy(); stopTheme(); stopLanguage(); space.destroy(); host.remove(); viewListeners.clear(); settingsListeners.clear(); resumeListeners.clear(); manageListeners.clear(); navigateListeners.clear(); visibleListeners.clear(); },
   };
 }

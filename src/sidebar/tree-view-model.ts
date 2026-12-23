@@ -77,9 +77,9 @@ export class TreeViewModel {
       const prefix = path + '/';
       let end = index + 1;
       while (end < this.visible.length && this.visible[end]!.startsWith(prefix)) end++;
-      this.visible.splice(index + 1, end - index - 1);
+      this.visible = this.visible.slice(0, index + 1).concat(this.visible.slice(end));
     } else {
-      this.visible.splice(index + 1, 0, ...visibleDescendants(this.currentIndex, this.filtered?.included || null, this.open, path));
+      this.visible = this.visible.slice(0, index + 1).concat(visibleDescendants(this.currentIndex, this.filtered?.included || null, this.open, path), this.visible.slice(index + 1));
     }
     countPerformance('tree.model.visibleRows', this.visible.length);
   }

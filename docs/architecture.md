@@ -14,7 +14,7 @@
 |---|---|
 | 增强原生文件树 | 已放弃；功能依附 GitHub 内部树结构 |
 | 独立侧栏、原生 DOM、Shadow DOM | 已选择；自行管理导航、状态和页面占位，原生树不动 |
-| 引入 UI／状态框架、独立阅读器 | 不采用；当前范围不值得增加运行依赖和重复展示职责 |
+| 局部虚拟列表、独立阅读器 | 文件树采用 TanStack Virtual 与 Lit 模板更新；其余控件保持原生 DOM，不引入第二份树状态或独立阅读器 |
 | 点击加载／无界遍历 | 不采用；使用递归索引优先、截断后受控补齐，见 [目录预加载](directory-preloading.md) |
 
 ## 模块边界
@@ -42,7 +42,7 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 | `src/tree-index.ts` | 路径索引、父子关系、增量合并、排序和统一清空；可写集合仅在类内维护 |
 | `src/search.ts` | 子串匹配、继承的目录命中、搜索展开边界与可见路径计算 |
 | `src/sidebar/tree-view-model.ts` | 双阅读快照、查询、展开、派生路径、当前文件和定位；不触碰 DOM／GM |
-| `src/sidebar/tree-renderer.ts` | 可见行窗口、原生链接、焦点恢复和图标 SVG 重绘；不持有阅读快照 |
+| `src/sidebar/tree-renderer.ts` | 接入 TanStack Virtual 的固定行高窗口与 Lit 按路径键控的模板；滚动占位与有限行容器分离，保留原生链接与图标更新，不自行实现窗口计算或 DOM diff，不持有阅读快照 |
 | `src/settings.ts` | 全局设置默认值、规范化、持锁补丁读写和 GM 变更监听 |
 | `src/application/settings-controller.ts` | 设置唯一当前值、在途补丁、串行确认、300 ms 合并与停止补写 |
 | `src/storage/records.ts` | 仓库记录类型、键身份及内容校验；不读写 GM 或持锁 |

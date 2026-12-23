@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import manifest from '../src/file-icon-themes/manifest.json';
-import { context, entry } from './fixtures';
+import { context, entry, settleTree } from './fixtures';
 import type { FileIconTheme, SidebarHandle } from '../src/types';
 import type * as GmModule from './gm';
 import type * as FileIconsModule from '../src/file-icons';
@@ -28,7 +28,7 @@ async function mount(theme: FileIconTheme = 'default') {
   sidebar = mountSidebar({ collapsed: false, width: 280, side: 'left', shortcutsEnabled: true, language: 'en', iconTheme: theme });
   const index = new TreeIndex(); index.add([entry('src', 'tree'), entry('src/package.json')]);
   sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(index.view('complete')); sidebar.setCurrentPath('src/package.json');
-  return { handle: sidebar, root: document.querySelector('#opsgittrees')!.shadowRoot! };
+  await settleTree(); return { handle: sidebar, root: document.querySelector('#opsgittrees')!.shadowRoot! };
 }
 
 it('renders default icons without network and keeps unloaded themes usable while one selected request is pending', async () => {
@@ -110,7 +110,7 @@ it('loads a remotely selected theme against the replacement index after collapse
   const { handle, root } = await mount(); handle.setCollapsed(true);
   handle.setSettings({ collapsed: true, width: 280, side: 'left', shortcutsEnabled: true, language: 'en', iconTheme: 'material' });
   const index = new TreeIndex(); index.add([entry('replacement.ts')]); handle.setIndex(index.view('complete'));
-  reply.resolve({ body: material }); await icons.loadFileIconTheme('material'); handle.setCollapsed(false);
+  reply.resolve({ body: material }); await icons.loadFileIconTheme('material'); handle.setCollapsed(false); await settleTree();
   const row = root.querySelector<HTMLElement>('[data-path="replacement.ts"]')!;
   expect(row).not.toBeNull(); expect(row.querySelector('.file-icon')!.innerHTML).toBe(icons.fileIcon(entry('replacement.ts'), 'material').innerHTML);
   expect(root.querySelector('[data-path="src/package.json"]')).toBeNull();
@@ -124,7 +124,7 @@ it('keeps a failed selection and reading position, and does not repaint a destro
   expect(select.value).toBe('material'); expect(handle.getView()).toEqual(before);
   expect(root.querySelector('[data-path="src/package.json"] .file-icon')!.innerHTML).toBe(artwork('default'));
   const reply = gm.deferred<Reply>(); gm.setHttpHandler(() => reply.promise);
-  select.value = 'atom'; select.dispatchEvent(new Event('change')); const icon = root.querySelector('.file-icon'); handle.destroy();
+  select.value = 'atom'; select.dispatchEvent(new Event('change')); handle.destroy();
   reply.resolve({ body: atom }); await icons.loadFileIconTheme('atom'); await Promise.resolve();
-  expect(root.querySelector('.file-icon')).toBe(icon); expect(document.querySelector('#opsgittrees')).toBeNull();
+  expect(root.querySelector('.file-icon')).toBeNull(); expect(document.querySelector('#opsgittrees')).toBeNull();
 });
