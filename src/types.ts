@@ -52,7 +52,7 @@ export interface SidebarHandle {
   locateCurrent(): void;
   getView(): ViewState;
   restoreView(state: ViewState): void;
-  onViewChange(listener: (state: ViewState) => void): () => void;
+  onViewChange(listener: () => void): () => void;
   onSettingsChange(listener: (settings: Settings) => void): () => void;
   onResumePreload(listener: () => void): () => void;
   onNavigate(listener: (href: string) => void): () => void;

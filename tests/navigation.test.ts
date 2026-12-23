@@ -713,6 +713,15 @@ it('right-side resize follows visual direction and collapsed rail stays on the r
   expect(root().querySelector('.rail')?.textContent).toBe('‹ FILES');
   expect(document.querySelector<HTMLElement>('#opsgittrees')!.dataset.side).toBe('right');
 });
+it('reuses unaffected tree rows when a directory is expanded and collapsed', () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
+  const docs = root().querySelector<HTMLElement>('[data-path="docs"]')!;
+  const source = root().querySelector<HTMLButtonElement>('[data-path="src"]')!;
+  source.click();
+  expect(root().querySelector<HTMLElement>('[data-path="docs"]')).toBe(docs);
+  source.click();
+  expect(root().querySelector<HTMLElement>('[data-path="docs"]')).toBe(docs);
+});
 it('footer position button flips docking side and submits the global setting', () => {
   sidebar = mountSidebar(defaultSettings);
   const changes: Settings['side'][] = []; sidebar.onSettingsChange(next => changes.push(next.side));

@@ -109,7 +109,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   shell.append(panel, rail, resize); shadow.append(style, shell); document.body.append(host);
   let space = reservePageSpace(settings.collapsed ? 24 : settings.width, settings.side);
   const stopTheme = observeTheme(dark => host.setAttribute('data-theme', dark ? 'dark' : 'light'));
-  const viewListeners = new Set<(state: ViewState) => void>();
+  const viewListeners = new Set<() => void>();
   const settingsListeners = new Set<(value: Settings) => void>();
   const resumeListeners = new Set<(value: void) => void>();
   const manageListeners = new Set<(value: void) => void>();
@@ -158,7 +158,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   let scrollFrame = 0;
   let searchTimer: ReturnType<typeof setTimeout> | undefined, resumeTimer: ReturnType<typeof setTimeout> | undefined;
   function capture() { if (!host.isConnected || settings.collapsed || viewport.hidden || !settingsPanel.hidden) return; model.captureScroll(viewport.scrollTop); }
-  function changed() { if (!viewListeners.size) return; const view = model.snapshot(); for (const listener of viewListeners) listener(view); }
+  function changed() { for (const listener of viewListeners) listener(); }
   function renderSettingsToggle() {
     const open = !settingsPanel.hidden, label = t(open ? 'Close navigation settings' : 'Open navigation settings');
     openSettings.setAttribute('aria-label', label); openSettings.title = label; openSettings.setAttribute('aria-pressed', String(open));

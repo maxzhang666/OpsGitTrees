@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name               OpsGitTrees
 // @namespace          OpsGitTrees
-// @version            0.1.7
+// @version            0.1.8
 // @author             maxzhang666
 // @description        Lightweight GitHub repository tree and path navigation
 // @description:zh-CN  轻量的 GitHub 仓库文件树与路径导航
@@ -2350,12 +2350,32 @@
 		}
 		return result;
 	}
+	function visibleDescendants(index, included, expanded, parent) {
+		const result = [];
+		const stack = [...index.children.get(parent) || []].reverse();
+		while (stack.length) {
+			const path = stack.pop();
+			if (included && !included.has(path)) continue;
+			result.push(path);
+			if (expanded.has(path)) {
+				const children = index.children.get(path) || [];
+				for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+			}
+		}
+		return result;
+	}
 	var emptySnapshot = () => ({
 		expanded: [],
 		scrollTop: 0,
 		anchorPath: null,
 		anchorOffset: 0
 	});
+	function setMembership(values, path, present) {
+		const index = values.indexOf(path);
+		if (present) {
+			if (index < 0) values.push(path);
+		} else if (index >= 0) values.splice(index, 1);
+	}
 	var TreeViewModel = class {
 		view = {
 			browsing: emptySnapshot(),
@@ -2431,24 +2451,25 @@
 			this.rebuild(true);
 		}
 		toggle(path) {
+			const wasOpen = this.open.has(path), nextOpen = !wasOpen;
 			if (this.view.search) {
-				const manual = new Set(this.view.search.view.expanded), closed = new Set(this.view.search.collapsed);
-				if (this.open.has(path)) {
-					manual.delete(path);
-					closed.add(path);
-				} else {
-					manual.add(path);
-					closed.delete(path);
-				}
-				this.view.search.view.expanded = [...manual];
-				this.view.search.collapsed = [...closed];
-			} else {
-				const open = new Set(this.view.browsing.expanded);
-				if (open.has(path)) open.delete(path);
-				else open.add(path);
-				this.view.browsing.expanded = [...open];
+				setMembership(this.view.search.view.expanded, path, nextOpen);
+				setMembership(this.view.search.collapsed, path, !nextOpen);
+			} else setMembership(this.view.browsing.expanded, path, nextOpen);
+			if (nextOpen) this.open.add(path);
+			else this.open.delete(path);
+			const index = this.visible.indexOf(path);
+			if (index < 0) {
+				this.rebuild();
+				return;
 			}
-			this.rebuild();
+			if (wasOpen) {
+				const prefix = path + "/";
+				let end = index + 1;
+				while (end < this.visible.length && this.visible[end].startsWith(prefix)) end++;
+				this.visible.splice(index + 1, end - index - 1);
+			} else this.visible.splice(index + 1, 0, ...visibleDescendants(this.currentIndex, this.filtered?.included || null, this.open, path));
+			countPerformance("tree.model.visibleRows", this.visible.length);
 		}
 		captureScroll(scrollTop) {
 			const current = this.readingState();
@@ -2504,7 +2525,7 @@
 					for (const path of this.view.search.view.expanded) this.open.add(path);
 					for (const path of this.view.search.collapsed) this.open.delete(path);
 				}
-				this.visible = measureSync("tree.model.visiblePaths", this.currentIndex.entries.size, () => visiblePaths(this.currentIndex, this.filtered?.included || null, this.open));
+				this.visible = measureSync("tree.model.visiblePaths", this.currentIndex.entries.size, () => [...visiblePaths(this.currentIndex, this.filtered?.included || null, this.open)]);
 				countPerformance("tree.model.visibleRows", this.visible.length);
 			});
 		}
@@ -2515,12 +2536,71 @@
 		if (text !== void 0) node.textContent = text;
 		return node;
 	}
+	function createRow(entry, callbacks) {
+		const row = entry.type === "tree" ? element$1("button") : element$1("a");
+		if (row instanceof HTMLButtonElement) {
+			row.type = "button";
+			row.addEventListener("click", () => callbacks.toggle(row.dataset.path));
+		} else row.addEventListener("click", (event) => {
+			const link = row;
+			callbacks.capture();
+			if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+			event.preventDefault();
+			callbacks.navigate(link.dataset.path, link.href);
+		});
+		const guides = element$1("span", "indent-guides");
+		guides.setAttribute("aria-hidden", "true");
+		const expander = element$1("span", "expander");
+		const icon = element$1("span", "file-icon");
+		const name = element$1("span", "file-name");
+		row.append(guides, expander, icon, name);
+		return row;
+	}
+	function updateRow(row, path, entry, state, index) {
+		const { expanded, context, currentPath, iconTheme } = state;
+		const depth = path.split("/").length;
+		row.className = "tree-row" + (path === currentPath ? " current" : "");
+		row.dataset.path = path;
+		row.style.top = index * 24 + "px";
+		row.style.paddingLeft = 8 + (depth - 1) * 12 + "px";
+		row.setAttribute("role", "treeitem");
+		row.setAttribute("aria-level", String(depth));
+		row.setAttribute("aria-selected", String(path === currentPath));
+		row.title = path;
+		const guides = row.querySelector(".indent-guides");
+		guides.style.width = (depth - 1) * 12 + "px";
+		const open = expanded.has(path), expander = row.querySelector(".expander");
+		const expanderKey = entry.type === "tree" ? String(open) : "";
+		if (row.dataset.expanderKey !== expanderKey) {
+			if (entry.type === "tree") expander.replaceChildren(svgIcon(open ? "down" : "right"));
+			else expander.replaceChildren();
+			row.dataset.expanderKey = expanderKey;
+		}
+		if (entry.type === "tree") {
+			row.setAttribute("aria-label", entry.name);
+			row.setAttribute("aria-expanded", String(open));
+			row.removeAttribute("href");
+		} else {
+			const link = row;
+			link.href = context ? entry.type === "commit" ? parentDirectoryUrl(context, path) : fileUrl(context, path) : "#";
+			if (entry.type === "commit") link.setAttribute("aria-label", t("{name} (submodule; open parent directory on GitHub)", { name: entry.name }));
+			else link.removeAttribute("aria-label");
+			row.removeAttribute("aria-expanded");
+		}
+		const iconKey = iconTheme + "\0" + path + "\0" + entry.type + "\0" + entry.mode + "\0" + String(open);
+		if (row.dataset.iconKey !== iconKey) {
+			row.querySelector(".file-icon")?.replaceWith(fileIcon(entry, iconTheme, open));
+			row.dataset.iconKey = iconKey;
+		}
+		const name = row.querySelector(".file-name");
+		if (name.textContent !== entry.name) name.textContent = entry.name;
+	}
 	function createTreeRenderer(viewport, canvas, shadow, callbacks) {
 		let lastStart = -1, lastEnd = -1;
 		return {
 			render(state, force = false) {
 				measureSync("tree.dom.render", state.paths.length, () => {
-					const { index, paths, expanded, context, currentPath, iconTheme } = state;
+					const { index, paths } = state;
 					const start = Math.max(0, Math.floor(viewport.scrollTop / 24) - 8);
 					const end = Math.min(paths.length, Math.ceil((viewport.scrollTop + (viewport.clientHeight || 480)) / 24) + 8);
 					if (!force && start === lastStart && end === lastEnd) {
@@ -2531,50 +2611,21 @@
 					lastStart = start;
 					lastEnd = end;
 					const focused = shadow.activeElement?.dataset.path;
-					const fragment = document.createDocumentFragment();
+					const old = new Map();
+					for (const child of [...canvas.children]) if (child.dataset.path) old.set(child.dataset.path, child);
+					const next = new Set();
 					for (let i = start; i < end; i++) {
 						const path = paths[i], entry = index.entries.get(path);
-						const row = entry.type === "tree" ? element$1("button") : element$1("a");
-						if (row instanceof HTMLButtonElement) {
-							row.type = "button";
-							row.setAttribute("aria-label", entry.name);
-						}
-						row.className = "tree-row" + (path === currentPath ? " current" : "");
-						row.dataset.path = path;
-						const depth = path.split("/").length;
-						row.style.top = i * 24 + "px";
-						row.style.paddingLeft = 8 + (depth - 1) * 12 + "px";
-						row.setAttribute("role", "treeitem");
-						row.setAttribute("aria-level", String(depth));
-						row.setAttribute("aria-selected", String(path === currentPath));
-						row.title = path;
-						const guides = element$1("span", "indent-guides");
-						guides.setAttribute("aria-hidden", "true");
-						guides.style.width = (depth - 1) * 12 + "px";
-						row.append(guides);
-						const expander = element$1("span", "expander");
-						if (entry.type === "tree") expander.append(svgIcon(expanded.has(path) ? "down" : "right"));
-						const icon = fileIcon(entry, iconTheme, expanded.has(path));
-						const name = element$1("span", "file-name", entry.name);
-						row.append(expander, icon, name);
-						if (entry.type === "tree") {
-							row.setAttribute("aria-expanded", String(expanded.has(path)));
-							row.addEventListener("click", () => callbacks.toggle(path));
-						} else {
-							const link = row;
-							link.href = context ? entry.type === "commit" ? parentDirectoryUrl(context, path) : fileUrl(context, path) : "#";
-							if (entry.type === "commit") row.setAttribute("aria-label", t("{name} (submodule; open parent directory on GitHub)", { name: entry.name }));
-							link.addEventListener("click", (event) => {
-								callbacks.capture();
-								if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-								event.preventDefault();
-								callbacks.navigate(path, link.href);
-							});
-						}
-						fragment.append(row);
+						let row = old.get(path);
+						const isTree = entry.type === "tree";
+						if (!row || row instanceof HTMLButtonElement !== isTree) row = createRow(entry, callbacks);
+						updateRow(row, path, entry, state, i);
+						next.add(row);
+						const localIndex = i - start;
+						if (canvas.children[localIndex] !== row) canvas.insertBefore(row, canvas.children[localIndex] || null);
 					}
-					canvas.replaceChildren(fragment);
-					if (focused) measureSync("tree.focus.restore", 1, () => {
+					for (const child of [...canvas.children]) if (!next.has(child)) child.remove();
+					if (focused && shadow.activeElement?.dataset.path !== focused) measureSync("tree.focus.restore", 1, () => {
 						const target = [...canvas.querySelectorAll("[data-path]")].find((el) => el.dataset.path === focused);
 						if (target) {
 							target.focus({ preventScroll: true });
@@ -2586,9 +2637,11 @@
 			},
 			repaintIcons(state) {
 				measureSync("tree.icons.repaint", canvas.childElementCount, () => {
-					for (const row of canvas.children) {
+					for (const row of [...canvas.children]) {
 						const path = row.dataset.path, entry = state.index.entries.get(path);
-						if (entry) row.querySelector(".file-icon")?.replaceWith(fileIcon(entry, state.iconTheme, state.expanded.has(path)));
+						if (!entry) continue;
+						row.dataset.iconKey = "";
+						updateRow(row, path, entry, state, Number.parseInt(row.style.top, 10) / 24);
 					}
 				});
 			}
@@ -2882,9 +2935,7 @@
 			model.captureScroll(viewport.scrollTop);
 		}
 		function changed() {
-			if (!viewListeners.size) return;
-			const view = model.snapshot();
-			for (const listener of viewListeners) listener(view);
+			for (const listener of viewListeners) listener();
 		}
 		function renderSettingsToggle() {
 			const open = !settingsPanel.hidden, label = t(open ? "Close navigation settings" : "Open navigation settings");

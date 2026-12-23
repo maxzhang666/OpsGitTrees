@@ -1,17 +1,22 @@
 import type { IndexView, TreeViewState, ViewState } from '../types';
-import { filterTree, visiblePaths } from '../search';
+import { filterTree, visibleDescendants, visiblePaths } from '../search';
 import { ancestors } from '../tree-index';
 import { countPerformance, measureSync } from '../performance-diagnostics';
 
 export const rowHeight = 24;
 const emptySnapshot = (): TreeViewState => ({ expanded: [], scrollTop: 0, anchorPath: null, anchorOffset: 0 });
+function setMembership(values: string[], path: string, present: boolean): void {
+  const index = values.indexOf(path);
+  if (present) { if (index < 0) values.push(path); }
+  else if (index >= 0) values.splice(index, 1);
+}
 
 export class TreeViewModel {
   private view: ViewState = { browsing: emptySnapshot(), search: null };
   private filtered: ReturnType<typeof filterTree> | null = null;
   private positionEstablished = false;
   private currentIndex: IndexView = { entries: new Map(), children: new Map(), state: 'loading', pending: 0 };
-  private visible: readonly string[] = [];
+  private visible: string[] = [];
   private open = new Set<string>();
   private path = '';
 
@@ -58,17 +63,25 @@ export class TreeViewModel {
     this.rebuild(true);
   }
   toggle(path: string): void {
+    const wasOpen = this.open.has(path), nextOpen = !wasOpen;
     if (this.view.search) {
-      const manual = new Set(this.view.search.view.expanded), closed = new Set(this.view.search.collapsed);
-      if (this.open.has(path)) { manual.delete(path); closed.add(path); }
-      else { manual.add(path); closed.delete(path); }
-      this.view.search.view.expanded = [...manual]; this.view.search.collapsed = [...closed];
+      setMembership(this.view.search.view.expanded, path, nextOpen);
+      setMembership(this.view.search.collapsed, path, !nextOpen);
     } else {
-      const open = new Set(this.view.browsing.expanded);
-      if (open.has(path)) open.delete(path); else open.add(path);
-      this.view.browsing.expanded = [...open];
+      setMembership(this.view.browsing.expanded, path, nextOpen);
     }
-    this.rebuild();
+    if (nextOpen) this.open.add(path); else this.open.delete(path);
+    const index = this.visible.indexOf(path);
+    if (index < 0) { this.rebuild(); return; }
+    if (wasOpen) {
+      const prefix = path + '/';
+      let end = index + 1;
+      while (end < this.visible.length && this.visible[end]!.startsWith(prefix)) end++;
+      this.visible.splice(index + 1, end - index - 1);
+    } else {
+      this.visible.splice(index + 1, 0, ...visibleDescendants(this.currentIndex, this.filtered?.included || null, this.open, path));
+    }
+    countPerformance('tree.model.visibleRows', this.visible.length);
   }
   captureScroll(scrollTop: number): void {
     const current = this.readingState();
@@ -109,7 +122,7 @@ export class TreeViewModel {
         for (const path of this.view.search.view.expanded) this.open.add(path);
         for (const path of this.view.search.collapsed) this.open.delete(path);
       }
-      this.visible = measureSync('tree.model.visiblePaths', this.currentIndex.entries.size, () => visiblePaths(this.currentIndex, this.filtered?.included || null, this.open));
+      this.visible = measureSync('tree.model.visiblePaths', this.currentIndex.entries.size, () => [...visiblePaths(this.currentIndex, this.filtered?.included || null, this.open)]);
       countPerformance('tree.model.visibleRows', this.visible.length);
     });
   }

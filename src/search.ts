@@ -32,3 +32,17 @@ export function visiblePaths(index: IndexView, included: ReadonlySet<string> | n
   }
   return result;
 }
+export function visibleDescendants(index: IndexView, included: ReadonlySet<string> | null, expanded: ReadonlySet<string>, parent: string): string[] {
+  const result: string[] = [];
+  const stack = [...(index.children.get(parent) || [])].reverse();
+  while (stack.length) {
+    const path = stack.pop()!;
+    if (included && !included.has(path)) continue;
+    result.push(path);
+    if (expanded.has(path)) {
+      const children = index.children.get(path) || [];
+      for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]!);
+    }
+  }
+  return result;
+}
