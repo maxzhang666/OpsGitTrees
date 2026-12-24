@@ -1,4 +1,3 @@
-import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } from '@tanstack/virtual-core';
 import { html, render } from 'lit';
 import { guard } from 'lit/directives/guard.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -25,15 +24,13 @@ interface TreeRowCallbacks {
   visible(paths: readonly string[]): void;
 }
 
-export function createTreeRenderer(viewport: HTMLElement, spacer: HTMLElement, rows: HTMLElement, callbacks: TreeRowCallbacks) {
-  let current: TreeRenderState | undefined, iconRevision = 0;
-  let lastPaths: readonly string[] | undefined, lastFirst = -1, lastLast = -1;
-  const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
-    count: 0, getScrollElement: () => viewport, estimateSize: () => rowHeight, overscan: 8,
-    observeElementRect, observeElementOffset, scrollToFn: elementScroll, onChange: () => paint(),
-  });
-  const stop = virtualizer._didMount();
-  virtualizer._willUpdate();
+const overscan = 8;
+
+export function createTreeRenderer(viewport: HTMLElement, rows: HTMLElement, callbacks: TreeRowCallbacks) {
+  let current: TreeRenderState | undefined, iconRevision = 0, dirty = false;
+  let windowStart = 0, windowPaths: readonly string[] = [];
+  const observer = new ResizeObserver(() => paint());
+  observer.observe(viewport);
   const content = (entry: TreeEntry, open: boolean, depth: number, theme: FileIconTheme) => html`
     <span class="indent-guides" aria-hidden="true" style=${'width:' + (depth - 1) * 12 + 'px'}></span>
     <span class="expander" aria-hidden="true">${guard([entry.type, open], () => entry.type === 'tree' ? svgIcon(open ? 'down' : 'right') : null)}</span>
@@ -58,26 +55,31 @@ export function createTreeRenderer(viewport: HTMLElement, spacer: HTMLElement, r
   function paint(): void {
     const state = current;
     if (!state) return;
-    measureSync('tree.dom.render', state.paths.length, () => {
-      virtualizer.setOptions({ ...virtualizer.options, count: state.paths.length });
-      // Native reading-position restoration is synchronous, before its scroll event.
-      virtualizer.scrollOffset = viewport.scrollTop;
-      const items = virtualizer.getVirtualItems(), origin = items[0]?.start || 0;
-      const first = items[0]?.index ?? -1, last = items[items.length - 1]?.index ?? -1;
-      spacer.style.height = virtualizer.getTotalSize() + 'px';
-      rows.style.transform = 'translateY(' + origin + 'px)';
-      rows.style.height = items.length ? items[items.length - 1]!.end - origin + 'px' : '0px';
-      countPerformance('tree.dom.rows', items.length);
-      render(repeat(items, item => state.paths[item.index]!, item => renderItem(state.paths[item.index]!, item.start - origin, state)), rows);
-      if (lastPaths !== state.paths || first !== lastFirst || last !== lastLast) {
-        lastPaths = state.paths; lastFirst = first; lastLast = last;
-        callbacks.visible(first < 0 ? [] : state.paths.slice(first, last + 1));
+    const paths = state.paths, height = viewport.clientHeight;
+    if (!height && paths.length) return;
+    const top = Math.max(0, Math.min(viewport.scrollTop, paths.length * rowHeight - height));
+    const first = Math.max(0, Math.floor(top / rowHeight) - overscan);
+    const end = Math.min(paths.length, Math.ceil((top + height) / rowHeight) + overscan);
+    const moved = first !== windowStart || end - first !== windowPaths.length;
+    if (!dirty && !moved) return;
+    measureSync('tree.dom.render', end - first, () => {
+      const visible = paths.slice(first, end);
+      if (moved) {
+        rows.style.transform = 'translateY(' + first * rowHeight + 'px)';
+        rows.style.height = visible.length * rowHeight + 'px';
       }
+      countPerformance('tree.dom.rows', visible.length);
+      render(repeat(visible, path => path, (path, i) => renderItem(path, i * rowHeight, state)), rows);
+      const changed = visible.length !== windowPaths.length || visible.some((path, i) => path !== windowPaths[i]);
+      windowStart = first; windowPaths = visible; dirty = false;
+      if (changed) callbacks.visible(visible);
     });
   }
+  function update(state: TreeRenderState): void { current = state; dirty = true; paint(); }
   return {
-    render(state: TreeRenderState): void { current = state; paint(); },
-    repaintIcons(state: TreeRenderState): void { current = state; iconRevision++; paint(); },
-    destroy(): void { current = undefined; stop(); render(null, rows); },
+    render: update,
+    repaintIcons(state: TreeRenderState): void { iconRevision++; update(state); },
+    refresh: paint,
+    destroy(): void { current = undefined; observer.disconnect(); render(null, rows); },
   };
 }

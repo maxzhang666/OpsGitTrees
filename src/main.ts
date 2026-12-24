@@ -1,6 +1,6 @@
 import { GM } from '$';
 import { RepositorySession } from './application/repository-session';
-import { createSettingsController } from './application/settings-controller';
+import { createSettingsController, type SettingsController } from './application/settings-controller';
 import { createCredentialManager } from './credential-window';
 import { getGitHubClient, isAbortError as isAbort, isAuthScopeCurrent, observeAuthScope, readAuthScope } from './credentials';
 import { ApiError, createGitHubClient } from './github';
@@ -9,7 +9,7 @@ import { observePage, readInitialPage, readPage, resolvePage } from './page';
 import { mountSidebar } from './sidebar';
 import { purgePrivateData, readCommitTree, writeCommitTree } from './storage/repository-store';
 import { measureAsync, recordPerformanceTiming } from './performance-diagnostics';
-import type { AuthScope, CommitContext, GitHubClient, IndexView, PageState, RepoContext, RepositoryMetadata, SidebarHandle } from './types';
+import type { AuthScope, CommitContext, GitHubClient, IndexView, PageState, RepoContext, RepositoryMetadata, Settings, SidebarHandle } from './types';
 
 const safeMessage = (error: unknown): Text => error instanceof ApiError ? error.detail : msg('The operation failed. Check the network and userscript manager storage permissions.');
 interface NavigationProgress {
@@ -41,11 +41,26 @@ function isSameRepositoryUrl(url: URL, context: RepoContext): boolean {
   } catch { return false; }
 }
 
+export const pageNavigation = { reload(): void { location.reload(); } };
+
 export async function startApplication(): Promise<{ stop(): void }> {
   recordPerformanceTiming('application.startSinceNavigation', performance.now());
   const initialUrl = location.href, initialPage = readInitialPage(document, new URL(initialUrl));
   let sidebar: SidebarHandle | null = null, active: RepositorySession | null = null;
-  const settings = await createSettingsController(next => { setLanguage(next.language); sidebar?.setSettings(next); }, () => notice(msg('Settings could not be saved.')));
+  let appliedIconTheme: Settings['iconTheme'] | undefined, settings!: SettingsController;
+  function applySettings(next: Settings): void {
+    setLanguage(next.language); sidebar?.setSettings(next);
+    if (appliedIconTheme === undefined) { appliedIconTheme = next.iconTheme; return; }
+    if (next.iconTheme === appliedIconTheme) return;
+    appliedIconTheme = next.iconTheme;
+    // Loading a theme re-hashes and parses up to 3.3 MB on the main thread; apply it on a fresh page instead.
+    void (async () => {
+      settings.flush();
+      if (await settings.whenSaved()) pageNavigation.reload();
+      else sidebar?.setIconThemeStatus(msg('Settings could not be saved.'));
+    })();
+  }
+  settings = await createSettingsController(applySettings, () => notice(msg('Settings could not be saved.')));
   let auth = await readAuthScope();
   let firstPage: PageState | null = await initialPage;
   let generation = 0, lastUrl = '', verifiedUrl = '', stopped = false;
@@ -63,7 +78,6 @@ export async function startApplication(): Promise<{ stop(): void }> {
   function ensureSidebar(): SidebarHandle {
     if (sidebar) { sidebar.reconnect(); return sidebar; }
     const handle = mountSidebar(settings.current); sidebar = handle; handle.setAuth(auth);
-    handle.onViewChange(() => active?.scheduleViewSave());
     handle.onSettingsChange(next => settings.change(next));
     handle.onResumePreload(() => { if (active?.preload) active.resume(); else void navigate(true); });
     handle.onVisiblePaths(paths => active?.prioritize(paths));
@@ -212,7 +226,11 @@ export async function startApplication(): Promise<{ stop(): void }> {
     if (event.code === 'KeyF') { sidebar.focusSearch(); event.preventDefault(); }
   };
   const pageHide = () => { credentials.close(); flushView(); settings.flush(); };
+  // Reading state is written only when the page is hidden or left: every userscript-manager
+  // write rewrites the script's whole value record, which made each toggle and scroll stall.
+  const visibilityChange = () => { if (document.visibilityState === 'hidden') flushView(); };
   window.addEventListener('keydown', shortcut); window.addEventListener('pagehide', pageHide);
+  document.addEventListener('visibilitychange', visibilityChange);
   let pageSettleTimer: ReturnType<typeof setTimeout> | undefined;
   const pageContentChanged = () => {
     if (!navigationProgress.advance()) return;
@@ -231,7 +249,7 @@ export async function startApplication(): Promise<{ stop(): void }> {
 
   const stopPage = observePage(() => { void navigate(); });
   await navigate();
-  return { stop() { stopped = true; generation++; resolving.abort(); credentials.close(); detach(); clearTimeout(pageSettleTimer); pageContentObserver.disconnect(); pageContentEvents.forEach(event => document.removeEventListener(event, pageContentChanged)); navigationProgress.destroy(); stopPage(); stopAuth(); settings.stop(); stopLanguage(); updateMenus(); window.removeEventListener('keydown', shortcut); window.removeEventListener('pagehide', pageHide); } };
+  return { stop() { stopped = true; generation++; resolving.abort(); credentials.close(); detach(); clearTimeout(pageSettleTimer); pageContentObserver.disconnect(); pageContentEvents.forEach(event => document.removeEventListener(event, pageContentChanged)); navigationProgress.destroy(); stopPage(); stopAuth(); settings.stop(); stopLanguage(); updateMenus(); window.removeEventListener('keydown', shortcut); window.removeEventListener('pagehide', pageHide); document.removeEventListener('visibilitychange', visibilityChange); } };
 }
 
 export const application = window.top === window.self ? startApplication().catch(() => { void GM.notification({ title: 'OpsGitTrees', text: t('Could not start. Check userscript manager permissions and storage.'), timeout: 8000 }); return null; }) : Promise.resolve(null);

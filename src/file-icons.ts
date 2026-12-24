@@ -1,5 +1,6 @@
 import { GM } from '$';
 import manifest from './file-icon-themes/manifest.json';
+import { readBlob, writeBlob } from './blob-store';
 import { svgIcon } from './icons';
 import type { FileIconTheme, TreeEntry } from './types';
 import { countPerformance, measureAsync, measureSync } from './performance-diagnostics';
@@ -33,7 +34,7 @@ async function verifiedTheme(text: unknown, theme: ThemeName): Promise<Theme | u
 async function readTheme(theme: ThemeName): Promise<boolean> {
   const key = 'ogt:icons:v1:' + theme, expected = manifest.themes[theme];
   try {
-    const cached = await measureAsync('icons.theme.cache.get', 0, () => GM.getValue<{ sha256?: unknown; text?: unknown } | null>(key, null));
+    const cached = await measureAsync('icons.theme.cache.get', 0, () => readBlob<{ sha256?: unknown; text?: unknown }>(key));
     if (cached?.sha256 === expected.sha256) {
       const data = await verifiedTheme(cached.text, theme);
       if (data) { countPerformance('icons.theme.cache.hit'); themes[theme] = data; return true; }
@@ -46,7 +47,7 @@ async function readTheme(theme: ThemeName): Promise<boolean> {
   const data = await verifiedTheme(response.responseText, theme);
   if (!data) return false;
   themes[theme] = data;
-  try { await GM.setValue(key, { sha256: expected.sha256, text: response.responseText }); } catch { /* Verified artwork remains usable in memory when storage is unavailable. */ }
+  try { await writeBlob(key, { sha256: expected.sha256, text: response.responseText }); } catch { /* Verified artwork remains usable in memory when storage is unavailable. */ }
   return true;
 }
 

@@ -207,6 +207,7 @@
 - SVG 优化后，3,348 个原始 SVG 已完成明暗背景、14px／28px 栅格比较，并检查差异最大的样本；未见图形缺失，仍有轻微像素差异，不宣称逐像素一致。图标资源本轮未再变更。
 - 本轮先按用户授权发布五个资源文件到 `ad94b47e2fd6c16c2d5efe4d1ec89c327102f139`；运行时代码与其他未提交改动不在该资源提交内。主包匿名请求所选主题，拒绝重定向；匹配缓存和网络内容均需通过长度与 SHA-256 校验。资源缓存与仓库／凭据缓存分离，缓存写入失败仍可使用内存数据。
 - 此前完整包超过配对 sctl 的 2 MiB 本地／URL 安装上限，曾经普通安装页、人工确认后安装成功；该历史限制不等同于普通安装失败，也不扩大浏览器／管理器兼容承诺。
+- 切换图标主题不再在当前页面校验、解析并重绘主题：Material／Atom 主题 JSON 分别为 1.1 MB／3.3 MB，主线程读取缓存、SHA-256 校验、JSON 解析和重新渲染行图标会造成卡顿。现在选择主题后等待设置写入确认（`SettingsController.whenSaved()`），再整页重新加载应用主题；同页远程变更同样重载，设置页提示即将重新加载。定向测试覆盖本地选择、远程通知、折叠期间变更、写入竞态与失败路径。`pnpm typecheck`、`pnpm build`、`node --check dist/opsgittrees.user.js` 通过，全量 13 个测试文件 278 项通过；主包 196.93 kB（gzip 53.76 kB），`minify: false` 保持。本次未在真实 ScriptCat 页面验证重载后的主题切换。
 - CDN 拆分后，file-icons、file-icon-loading、navigation、storage 四个定向文件共 133 项通过；`pnpm typecheck`、`pnpm build`、主包及 pin 脚本语法检查通过。主包为 154,831 bytes，对比拆分前 4,811,511 bytes 减少 96.8%；对最终文件计算的 gzip 为 41,660 bytes。用户脚本元数据位于开头，新增 CDN `@connect`，第三方许可证完整保留。
 - 本地浏览器页面使用生产侧栏／加载模块、真实固定提交 CDN 数据及 QA 专用 GM 边界适配器：两套主题下载与摘要校验成功；模拟断网保持默认图标和选择，离线刷新命中 Atom 缓存且零请求，图标仍为 14px。等待滚动帧稳定后测得加载成功未替换行节点、未触发画布增删行，焦点和阅读状态保持。此验证不是 ScriptCat 重装／真实 GM 缓存验收；终端下载曾超时，不能由浏览器成功扩大为所有网络可用承诺。
 - 图标库继续与主脚本同仓库维护；构建另外生成 `dist/file-icon-themes/material.js`、`atom.js` 和库产物清单。主包和图库产物均不附加许可证注释或复制许可证文件，源码许可证原件保留。两份经典 JS 入口从现有 JSON 自动生成，只注册各自数据与来源摘要，不引入新的运行时依赖，不改变 OpsGitTrees 的可选 JSON 加载及默认图标回退。
@@ -227,10 +228,17 @@
 
 ### 文件树虚拟渲染
 
-- 以 `@tanstack/virtual-core` 负责固定行高窗口计算，Lit `repeat` 按路径复用有限 DOM 行；滚动占位与实际行容器分离。连续展开／收缩合并到下一帧，减少同一帧内重复更新。
-- `tests/navigation.test.ts`、`tests/file-icon-loading.test.ts`、`tests/search.test.ts`、`tests/file-icons.test.ts`、`tests/page.test.ts` 共 125 项通过；`pnpm typecheck`、`pnpm build` 和 `node --check dist/opsgittrees.user.js` 通过。构建产物 267,289 bytes，版本仍为 0.1.8。
-- Ego／ScriptCat 公共仓库页面状态为 105 个路径、完整；展开 `src` 后收缩再展开可用，行节点数量随窗口限制在约 41 个，搜索 `tree-renderer` 能定位到对应文件；Material 图标与默认图标内容不同，测试后恢复默认图标、清空搜索、左侧 280px 展开状态。
-- `sctl install` 返回超时，随后读取的脚本元数据 `updatedAt` 未变化，不能确认新构建已安装。浏览器行为只记为当前页面实测，不作为新构建运行证明。真实页面中程序化设定滚动位置受浏览器／虚拟列表滚动调度影响，未完成稳定的大范围滚动验收；未做真实系统 CPU 曲线比较。
+- 文件树使用固定的 24px 行高：滚动占位只按可见路径总数设置高度，实际 DOM 只保留视口前后各 8 行的窗口，Lit `repeat` 按路径复用行节点；不再让虚拟列表组件为整份路径逐行建立位置测量。
+- 展开／收缩只把目录切换记录到当前帧的待处理集合，下一帧合并应用；同一目录在一帧内开关抵消时不重建可见路径、不触发阅读位置写入。不同层级同时切换时只更新最外层受影响分支，阅读快照在页面离开前仍包含尚未绘制的最终展开状态。
+- 本地定向回归 148 项通过，覆盖浏览与搜索中的同帧抵消、离页前保存、长列表滚动锚点、程序化滚动、后台索引合帧和固定窗口。`pnpm typecheck`、`pnpm build` 和产物语法检查均通过。
+- 此前的 0.1.9 试验构建在 Ego／ScriptCat 的 105 路径样本上，展开 `docs` 后 DOM 行数由 41 增至 43，收缩后回到 41；同一任务内展开再收缩时行数保持 41。该样本不覆盖跨帧快速点击或系统级卡顿，本次更新的实机压力表现尚未验证。
+
+### 展开／收缩后的整机卡顿（GM 整记录重写）
+
+- ScriptCat 1.5.2 把脚本全部 GM 值存成 `value:<storageName>` 一条记录（`value.ts` → `ValueDAO.save` → `chrome.storage.local.set`），每次 `GM_setValue` 都整体重写该记录，并把 `valueUpdate` 广播到所有加载了本脚本的标签页。因此阅读状态（几百字节）的一次保存也会重写整条记录，记录里包含全部仓库的目录缓存块与图标主题文本（Material 1,143,605 bytes、Atom 3,310,745 bytes）。
+- 阅读状态原来在每次展开／收起和每次滚动停止后 300 ms 写入 GM。现在只在 `pagehide`、`visibilitychange`（hidden）和切换上下文时写入，展开、收起、滚动都不再触碰 GM。
+- 图标主题文本改存页面源站的 IndexedDB（`src/blob-store.ts`，库 `opsgittrees`／仓库 `blobs`）；IndexedDB 不可用时回退 GM，首次读取把已有的 `ogt:icons:v1:*` 记录迁出 GM。
+- 定向回归 `navigation`、`file-icon-loading`、`file-icons`、`storage`、`blob-store` 共 158 项通过；新增“展开目录后推进 400 ms 仍无阅读状态 GM 写入、pagehide 时写入一次”回归先在旧 300 ms 定时器实现上按预期失败。`pnpm typecheck`、`pnpm build`、`node --check dist/opsgittrees.user.js` 通过；全量 13 个测试文件 278 项通过。本次未在真实 ScriptCat 页面重新测量点击后的卡顿，需安装新构建后验证。
 
 ### 左右停靠与底部快速换边
 

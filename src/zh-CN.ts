@@ -81,6 +81,7 @@ export const zhCN = {
   'Material Icon Theme': 'Material Icon Theme',
   'Atom Material Icons': 'Atom Material Icons',
   'Loading icon theme… Default icons remain available.': '正在加载图标主题…默认图标仍可使用。',
+  'Switching icon theme… Reloading the page.': '正在切换图标主题…即将重新加载页面。',
   'Icon theme unavailable. Using default icons. Switch themes or reload to try again.': '图标主题无法加载，暂用默认图标。切换主题或刷新页面可重试。',
   'OpsGitTrees repository navigation': 'OpsGitTrees 仓库文件导航',
   'Collapse file navigation': '收起文件导航',

@@ -86,6 +86,10 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   side.value = settings.side; sideLabel.append(side); settingsPanel.append(sideLabel);
   const iconThemeStatus = element('p', 'icon-theme-status connection-status'); iconThemeStatus.setAttribute('role', 'status'); settingsPanel.append(iconThemeStatus);
   let iconThemeMessage: Text = '', iconGeneration = 0, destroyed = false;
+  function showIconThemeReloading() {
+    iconThemeMessage = msg('Switching icon theme… Reloading the page.');
+    iconThemeStatus.textContent = renderText(iconThemeMessage);
+  }
   const shortcutsLabel = element('label', 'option'), shortcuts = element('input'); shortcuts.type = 'checkbox'; shortcuts.checked = settings.shortcutsEnabled;
   translations.bind(shortcuts, msg('Keyboard shortcuts'), 'aria-label'); translations.bind(shortcuts, msg('Enable Alt+Shift+O / Alt+Shift+F'), 'title'); shortcuts.setAttribute('role', 'switch');
   const shortcutHelp = text('span', 'shortcut-help', 'Alt+Shift+O: expand or collapse the sidebar. Alt+Shift+F: find a file or path.'); shortcutHelp.id = 'ogt-shortcut-help'; shortcuts.setAttribute('aria-describedby', shortcutHelp.id);
@@ -155,7 +159,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       authHint.hidden = !anonymousLimit; messageToken.hidden = !anonymousLimit;
     }
   }
-  let scrollFrame = 0, treeFrame = 0;
+  let scrollFrame = 0, treeFrame = 0, programmaticScrollTop: number | null = null;
   let searchTimer: ReturnType<typeof setTimeout> | undefined, resumeTimer: ReturnType<typeof setTimeout> | undefined;
   function capture() { if (treeFrame || !host.isConnected || settings.collapsed || viewport.hidden || !settingsPanel.hidden) return; model.captureScroll(viewport.scrollTop); }
   function changed() { for (const listener of viewListeners) listener(); }
@@ -195,7 +199,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     get currentPath() { return model.currentPath; },
     get iconTheme() { return settings.iconTheme; },
   };
-  const renderer = createTreeRenderer(viewport, canvas, rows, {
+  const renderer = createTreeRenderer(viewport, rows, {
     capture, toggle,
     navigate(path, href) { setCurrentPath(path); changed(); for (const listener of navigateListeners) listener(href); relayPageNavigation(href); },
     visible(paths) { for (const listener of visibleListeners) listener(paths); },
@@ -215,20 +219,33 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       if (ready) repaintIcons();
     });
   }
-  function restorePosition() { viewport.scrollTop = model.scrollTop; }
+  function restorePosition() {
+    const top = model.scrollTop;
+    let actual = viewport.scrollTop;
+    if (actual !== top) { viewport.scrollTop = top; actual = viewport.scrollTop; }
+    programmaticScrollTop = actual;
+  }
+  function renderEmptyMessage() {
+    const complete = model.index.state === 'complete';
+    const text = model.paths.length ? '' : model.searching ? t(complete ? 'No matching paths.' : 'No loaded paths match. The index is incomplete.') : complete ? t('No files in this version.') : '';
+    if (noResults.textContent !== text) noResults.textContent = text;
+    noResults.hidden = !text || !settingsPanel.hidden;
+  }
   function renderTree() {
+    const toggled = treeFrame !== 0;
     cancelAnimationFrame(treeFrame); treeFrame = 0;
+    model.flushToggles();
     measureSync('sidebar.renderTree', model.paths.length, () => {
-      const index = model.index;
-      canvas.style.height = model.paths.length * rowHeight + 'px';
-      noResults.textContent = model.paths.length ? '' : model.searching ? index.state === 'complete' ? t('No matching paths.') : t('No loaded paths match. The index is incomplete.') : index.state === 'complete' ? t('No files in this version.') : '';
-      noResults.hidden = !noResults.textContent || !settingsPanel.hidden;
-      restorePosition(); renderWindow();
+      const height = model.paths.length * rowHeight + 'px';
+      if (canvas.style.height !== height) canvas.style.height = height;
+      renderEmptyMessage(); restorePosition(); renderWindow();
     });
+    if (toggled) changed();
   }
   function toggle(path: string) {
-    capture(); model.toggle(path);
-    if (!treeFrame) treeFrame = requestAnimationFrame(() => { treeFrame = 0; renderTree(); changed(); });
+    capture();
+    if (!model.toggle(path)) { cancelAnimationFrame(treeFrame); treeFrame = 0; }
+    else if (!treeFrame) treeFrame = requestAnimationFrame(renderTree);
   }
   function queryChanged() {
     capture(); model.setQuery(search.value.trim());
@@ -243,12 +260,14 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   }
   function setIndex(next: IndexView) {
     measureSync('sidebar.setIndex', next.entries.size, () => {
-      const positioned = model.setIndex(next, viewport.clientHeight);
+      const result = model.setIndex(next, viewport.clientHeight);
       renderStatus();
       clearTimeout(resumeTimer); resume.hidden = !next.canResume; resume.disabled = !!next.resumeAt && next.resumeAt > Date.now();
       if (resume.disabled && next.resumeAt) resumeTimer = setTimeout(() => { resume.disabled = false; }, Math.min(2147483647, Math.max(0, next.resumeAt - Date.now())));
-      if (positioned) { clearTimeout(searchTimer); search.value = ''; renderSearch(); }
-      renderTree(); if (positioned) changed();
+      if (result.positioned) { clearTimeout(searchTimer); search.value = ''; renderSearch(); }
+      if (result.changed) renderTree();
+      else if (!model.paths.length) renderEmptyMessage();
+      if (result.positioned) changed();
     });
   }
   search.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(queryChanged, 80); });
@@ -275,12 +294,21 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   clearCache.addEventListener('click', () => { void refreshDirectoryCache(true); });
   shortcuts.addEventListener('change', () => { settings.shortcutsEnabled = shortcuts.checked; settingsChanged(); });
   language.addEventListener('change', () => { settings.language = language.value as Settings['language']; settingsChanged(); });
-  iconTheme.addEventListener('change', () => { settings.iconTheme = iconTheme.value as Settings['iconTheme']; updateIcons(); settingsChanged(); });
+  iconTheme.addEventListener('change', () => { settings.iconTheme = iconTheme.value as Settings['iconTheme']; showIconThemeReloading(); settingsChanged(); });
   side.addEventListener('change', () => setSide(side.value as SidebarSide));
   resume.addEventListener('click', () => { for (const listener of resumeListeners) listener(); });
   const openToken = () => { for (const listener of manageListeners) listener(); };
   manageToken.addEventListener('click', openToken); messageToken.addEventListener('click', openToken);
-  viewport.addEventListener('scroll', () => { if (!scrollFrame) scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; capture(); changed(); }); }, { passive: true });
+  viewport.addEventListener('scroll', () => {
+    if (programmaticScrollTop !== null && viewport.scrollTop === programmaticScrollTop) return;
+    programmaticScrollTop = null;
+    if (!scrollFrame) scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      capture();
+      if (!treeFrame && !settings.collapsed) renderer.refresh();
+      changed();
+    });
+  }, { passive: true });
   let dragging = false, dragStartX = 0, dragStartWidth = settings.width;
   const setWidth = (width: number) => { settings.width = Math.round(Math.max(200, Math.min(480, width))); updateLayout(false); settingsChanged(); };
   resize.addEventListener('pointerdown', event => { if (event.button !== 0) return; dragging = true; dragStartX = event.clientX; dragStartWidth = settings.width; resize.setPointerCapture(event.pointerId); event.preventDefault(); });
@@ -321,7 +349,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
       if (next.side !== previousSide && !next.collapsed) capture();
       settings = { ...next }; shortcuts.checked = settings.shortcutsEnabled; language.value = settings.language; iconTheme.value = settings.iconTheme; side.value = settings.side;
       if (layoutChanged) updateLayout(false);
-      if (iconThemeChanged) updateIcons();
+      if (iconThemeChanged) showIconThemeReloading();
     },
     setCollapsed, setIndex,
     setCurrentPath,
@@ -337,6 +365,7 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     onVisiblePaths: listener => subscribe(visibleListeners, listener),
     setAuth(scope: AuthScope) { auth = scope; renderAuth(); renderStatus(); },
     setConnectionStatus(message) { connectionMessage = message; connectionStatus.textContent = renderText(message); },
+    setIconThemeStatus(message: Text) { iconThemeMessage = message; iconThemeStatus.textContent = renderText(message); },
     destroy() { destroyed = true; clearTimeout(searchTimer); clearTimeout(resumeTimer); cancelAnimationFrame(scrollFrame); cancelAnimationFrame(treeFrame); renderer.destroy(); stopTheme(); stopLanguage(); space.destroy(); host.remove(); viewListeners.clear(); settingsListeners.clear(); resumeListeners.clear(); manageListeners.clear(); navigateListeners.clear(); visibleListeners.clear(); },
   };
 }

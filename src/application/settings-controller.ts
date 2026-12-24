@@ -5,6 +5,7 @@ export interface SettingsController {
   readonly current: Readonly<Settings>;
   change(next: Settings): void;
   flush(): void;
+  whenSaved(): Promise<boolean>;
   stop(): void;
 }
 
@@ -12,13 +13,19 @@ export async function createSettingsController(onChange: (settings: Readonly<Set
   let current = await readSettings();
   const pendingSettings: Partial<Settings> = {};
   let writingSettings = false, stopped = false;
-  let settingsTimer: ReturnType<typeof setTimeout> | undefined;
+  let settingsTimer: ReturnType<typeof setTimeout> | undefined, lastWriteFailed = false;
+  const savedWaiters: ((ok: boolean) => void)[] = [];
   function apply(next: Settings): void { current = next; onChange(next); }
+  function settle(): void {
+    if (writingSettings || Object.keys(pendingSettings).length) return;
+    const ok = !lastWriteFailed; lastWriteFailed = false;
+    for (const resolve of savedWaiters.splice(0)) resolve(ok);
+  }
   function flush(): void {
     clearTimeout(settingsTimer);
-    if (writingSettings || !Object.keys(pendingSettings).length) return;
-    const changes = { ...pendingSettings }; writingSettings = true;
-    void writeSettings(changes).catch(() => { if (!stopped) onError(); }).finally(() => {
+    if (writingSettings || !Object.keys(pendingSettings).length) { settle(); return; }
+    const changes = { ...pendingSettings }; writingSettings = true; lastWriteFailed = false;
+    void writeSettings(changes).catch(() => { lastWriteFailed = true; if (!stopped) onError(); }).finally(() => {
       for (const key of Object.keys(changes) as (keyof Settings)[]) if (pendingSettings[key] === changes[key]) delete pendingSettings[key];
       writingSettings = false; flush();
     });
@@ -40,6 +47,10 @@ export async function createSettingsController(onChange: (settings: Readonly<Set
       if (immediate) flush(); else settingsTimer = setTimeout(flush, 300);
     },
     flush,
+    whenSaved() {
+      if (!writingSettings && !Object.keys(pendingSettings).length) return Promise.resolve(true);
+      return new Promise(resolve => savedWaiters.push(resolve));
+    },
     stop() { stopped = true; stopObserving(); flush(); },
   };
 }

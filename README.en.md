@@ -87,7 +87,7 @@ No Token is required to get started with public repositories. The script support
 - **Return to the current file**: Click **Locate current file** to clear the search and expand the current file's path.
 - **Adjust the sidebar**: Choose left or right docking in Settings, or use the footer side-switch button. The collapse button sits at the outer edge and the side-switch button next to page content; they mirror when docked on the right. The reopen rail and resize edge follow the selected side.
 - **Change the language**: Go to **Settings → Language** and choose **Follow browser / 简体中文 / English**. No refresh is needed. General settings, including language, sync across tabs using the same userscript manager instance.
-- **Change file icons**: Go to **Settings → File icon theme** and choose Default icons, Material Icon Theme, or Atom Material Icons. Your selection is saved globally and synced across tabs.
+- **Change file icons**: Go to **Settings → File icon theme** and choose Default icons, Material Icon Theme, or Atom Material Icons. Your selection is saved globally and synced across tabs; the page reloads automatically after saving to apply the new theme.
 - **Manage the directory cache**: View the cache entry count and manually clear the directory cache in **Settings**. Reading positions, general settings, Tokens, and icon themes are preserved.
 
 ### Keyboard Shortcuts

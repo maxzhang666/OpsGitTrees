@@ -8,8 +8,9 @@ export class TreeIndex {
   private readonly entries = new Map<string, TreeEntry>();
   private readonly children = new Map<string, string[]>([['', []]]);
   private readonly dirty = new Set<string>();
+  private changes: NonNullable<IndexView['changes']> = { revision: 0, parents: [] };
   clear(): void {
-    this.entries.clear(); this.children.clear(); this.dirty.clear();
+    this.entries.clear(); this.children.clear(); this.dirty.clear(); this.dirty.add('');
   }
   add(entries: readonly TreeEntry[], prefix = ''): void {
     measureSync('tree.index.add', entries.length, () => {
@@ -40,8 +41,11 @@ export class TreeIndex {
           return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
         });
       }
-      this.dirty.clear();
-      return { entries: this.entries, children: this.children, state, pending, reason };
+      if (this.dirty.size) {
+        this.changes = { revision: this.changes.revision + 1, parents: [...this.dirty] };
+        this.dirty.clear();
+      }
+      return { entries: this.entries, children: this.children, changes: this.changes, state, pending, reason };
     });
   }
 }

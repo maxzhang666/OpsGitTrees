@@ -20,6 +20,8 @@ export type LoadState = 'loading' | 'partial' | 'complete' | 'paused' | 'failed'
 export interface IndexView {
   entries: ReadonlyMap<Path, TreeEntry>;
   children: ReadonlyMap<Path, readonly Path[]>;
+  /** Latest batch of changed parents; status-only views share it. */
+  changes?: { revision: number; parents: readonly Path[] };
   state: LoadState;
   pending: number;
   reason?: Text;
@@ -60,5 +62,6 @@ export interface SidebarHandle {
   onVisiblePaths(listener: (paths: readonly string[]) => void): () => void;
   setAuth(scope: AuthScope): void;
   setConnectionStatus(message: Text): void;
+  setIconThemeStatus(message: Text): void;
   destroy(): void;
 }

@@ -89,42 +89,42 @@ it('uses verified artwork despite cache read and write denial', async () => {
   await icons.loadFileIconTheme('atom'); expect(gm.requests).toHaveLength(1);
 });
 
-it('does not let a late theme response replace a newer choice or the focused tree rows', async () => {
-  const materialReply = gm.deferred<Reply>();
-  gm.setHttpHandler(async request => request.url.endsWith('/atom.json') ? { body: atom } : materialReply.promise);
+it('does not load or repaint when a theme is selected; reload applies it', async () => {
+  gm.setHttpHandler(async () => ({ body: atom }));
   const { handle, root } = await mount(), row = root.querySelector<HTMLElement>('[data-path="src/package.json"]')!;
   row.focus(); const before = handle.getView(), select = root.querySelectorAll<HTMLSelectElement>('select')[1]!;
   select.value = 'material'; select.dispatchEvent(new Event('change'));
+  expect(root.querySelector('.icon-theme-status')!.textContent).toMatch(/Reloading/);
   expect(row.querySelector('.file-icon')!.innerHTML).toBe(artwork('default'));
   select.value = 'atom'; select.dispatchEvent(new Event('change'));
-  await icons.loadFileIconTheme('atom');
-  await vi.waitFor(() => expect(row.querySelector('.file-icon')!.innerHTML).toBe(artwork('atom')));
-  const chosen = row.querySelector('.file-icon')!;
-  materialReply.resolve({ body: material }); await icons.loadFileIconTheme('material'); await Promise.resolve();
-  expect(row.querySelector('.file-icon')).toBe(chosen); expect(select.value).toBe('atom');
+  expect(select.value).toBe('atom');
+  expect(row.querySelector('.file-icon')!.innerHTML).toBe(artwork('default')); expect(gm.requests).toHaveLength(0);
   expect(root.querySelector('[data-path="src/package.json"]')).toBe(row); expect(root.activeElement).toBe(row); expect(handle.getView()).toEqual(before);
 });
 
-it('loads a remotely selected theme against the replacement index after collapse', async () => {
-  const reply = gm.deferred<Reply>(); gm.setHttpHandler(() => reply.promise);
+it('keeps the replacement index after a remote theme change while collapsed and loads nothing before reload', async () => {
   const { handle, root } = await mount(); handle.setCollapsed(true);
   handle.setSettings({ collapsed: true, width: 280, side: 'left', shortcutsEnabled: true, language: 'en', iconTheme: 'material' });
   const index = new TreeIndex(); index.add([entry('replacement.ts')]); handle.setIndex(index.view('complete'));
-  reply.resolve({ body: material }); await icons.loadFileIconTheme('material'); handle.setCollapsed(false); await settleTree();
+  handle.setCollapsed(false); await settleTree();
   const row = root.querySelector<HTMLElement>('[data-path="replacement.ts"]')!;
-  expect(row).not.toBeNull(); expect(row.querySelector('.file-icon')!.innerHTML).toBe(icons.fileIcon(entry('replacement.ts'), 'material').innerHTML);
-  expect(root.querySelector('[data-path="src/package.json"]')).toBeNull();
+  expect(row).not.toBeNull(); expect(row.querySelector('.file-icon')!.innerHTML).toBe(artwork('default'));
+  expect(root.querySelectorAll<HTMLSelectElement>('select')[1]!.value).toBe('material');
+  expect(root.querySelector('.icon-theme-status')!.textContent).toMatch(/Reloading/);
+  expect(gm.requests).toHaveLength(0); expect(root.querySelector('[data-path="src/package.json"]')).toBeNull();
 });
 
-it('keeps a failed selection and reading position, and does not repaint a destroyed sidebar', async () => {
+it('reports an unavailable startup theme, keeps the reading position, and does not repaint a destroyed sidebar', async () => {
   gm.setHttpHandler(async () => { throw new Error('offline'); });
-  const { handle, root } = await mount(), before = handle.getView(), select = root.querySelectorAll<HTMLSelectElement>('select')[1]!;
-  select.value = 'material'; select.dispatchEvent(new Event('change'));
+  const { handle, root } = await mount('material');
   await vi.waitFor(() => expect(root.querySelector('.icon-theme-status')!.textContent).toMatch(/unavailable|无法加载/));
-  expect(select.value).toBe('material'); expect(handle.getView()).toEqual(before);
+  expect(root.querySelectorAll<HTMLSelectElement>('select')[1]!.value).toBe('material');
+  expect(handle.getView()).toBeDefined();
   expect(root.querySelector('[data-path="src/package.json"] .file-icon')!.innerHTML).toBe(artwork('default'));
+  handle.destroy(); sidebar = undefined;
   const reply = gm.deferred<Reply>(); gm.setHttpHandler(() => reply.promise);
-  select.value = 'atom'; select.dispatchEvent(new Event('change')); handle.destroy();
+  const { handle: late, root: lateRoot } = await mount('atom');
+  late.destroy(); sidebar = undefined;
   reply.resolve({ body: atom }); await icons.loadFileIconTheme('atom'); await Promise.resolve();
-  expect(root.querySelector('.file-icon')).toBeNull(); expect(document.querySelector('#opsgittrees')).toBeNull();
+  expect(lateRoot.querySelector('.file-icon')).toBeNull(); expect(document.querySelector('#opsgittrees')).toBeNull();
 });

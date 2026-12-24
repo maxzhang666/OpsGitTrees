@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { application, startApplication } from '../src/main';
+import { application, pageNavigation, startApplication } from '../src/main';
 import { relayPageNavigation } from '../src/page';
 import { clearToken, configureToken, readAuthScope } from '../src/credentials';
 import { mountSidebar } from '../src/sidebar';
@@ -11,6 +11,7 @@ import * as storage from '../src/storage/repository-store';
 import { defaultSettings, readSettings, writeSettings } from '../src/settings';
 import * as settings from '../src/settings';
 import { TreeIndex } from '../src/tree-index';
+import { TreeViewModel } from '../src/sidebar/tree-view-model';
 import type { Settings, SidebarHandle } from '../src/types';
 import { codePage, context, entry, settleTree, sha } from './fixtures';
 import { setLanguage } from '../src/i18n';
@@ -69,6 +70,39 @@ it('rotates the loading icon continuously while the directory index loads', () =
   expect(css).toContain('@keyframes ogt-spin { to { transform:rotate(360deg); } }');
 });
 
+it('keeps visible paths stable when an update only adds entries below a collapsed directory', () => {
+  const index = new TreeIndex();
+  index.add([entry('src', 'tree'), entry('src/visible.ts')]);
+  const model = new TreeViewModel();
+  model.setIndex(index.view('complete'), 480);
+  const paths = model.paths;
+  index.add([entry('src/hidden', 'tree'), entry('src/hidden/file.ts')]);
+  model.setIndex(index.view('partial'), 480);
+  expect(model.paths).toBe(paths);
+  expect(model.paths).toEqual(['src']);
+});
+
+it.each(['status-only', 'hidden-update'] as const)('shows visible files even when a %s publication overtakes a directory update', next => {
+  const index = new TreeIndex();
+  index.add([entry('docs', 'tree'), entry('src', 'tree')]);
+  const model = new TreeViewModel();
+  model.setIndex(index.view('partial'), 480);
+  model.toggle('docs'); model.flushToggles();
+  index.add([entry('docs/help.md')]); index.view('partial');
+  if (next === 'hidden-update') index.add([entry('src/hidden.ts')]);
+  model.setIndex(index.view('partial'), 480);
+  expect(model.paths).toEqual(['docs', 'docs/help.md', 'src']);
+});
+
+it('updates the empty-search message when only the index status changes', async () => {
+  const index = new TreeIndex(); index.add([entry('docs/help.md')]);
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(index.view('partial'));
+  await search('unmatched');
+  const message = root().querySelector('.no-results');
+  expect(message?.textContent).toBe('No loaded paths match. The index is incomplete.');
+  sidebar.setIndex(index.view('complete'));
+  expect(message?.textContent).toBe('No matching paths.');
+});
 
 it('searchRoundTripRestoresBothViews', async () => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
@@ -530,7 +564,7 @@ it('browser Chinese, saved English and remote language changes preserve the curr
   expect(query().value).toBe('auth'); expect(root().querySelector<HTMLSelectElement>('select')!.value).toBe('zh-CN');
 });
 
-it.each(['material', 'atom'] as const)('switches %s filename icons in place without disturbing the current filtered view', async theme => {
+it.each(['material', 'atom'] as const)('selecting %s icon theme reloads instead of repainting and keeps the current filtered view', async theme => {
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
   sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 24, anchorPath: 'docs/help.md', anchorOffset: 0 }, search: null }); await settleTree();
   await search('auth'); root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); await settleTree();
@@ -541,7 +575,8 @@ it.each(['material', 'atom'] as const)('switches %s filename icons in place with
   let visibleChanges = 0, viewChanges = 0; const settingsChanges: string[] = [];
   sidebar.onVisiblePaths(() => { visibleChanges++; }); sidebar.onViewChange(() => { viewChanges++; }); sidebar.onSettingsChange(next => settingsChanges.push(next.iconTheme));
   iconTheme().value = theme; iconTheme().dispatchEvent(new Event('change'));
-  expect(iconMarkup('src/auth/file10.ts')).not.toBe(beforeIcon);
+  expect(root().querySelector('.icon-theme-status')!.textContent).toMatch(/Reloading|重新加载/);
+  expect(iconMarkup('src/auth/file10.ts')).toBe(beforeIcon);
   expect(root().querySelector('[data-path="src/auth/file10.ts"]')).toBe(file); expect(root().activeElement).toBe(file);
   expect(file.getAttribute('aria-selected')).toBe('true'); expect(file.href).toBe('https://github.com/example/repo/blob/main/src/auth/file10.ts');
   expect(sidebar.getView()).toEqual(before); expect(paths()).toEqual(beforePaths); expect(query().value).toBe('auth'); expect(viewport().scrollTop).toBe(240);
@@ -550,20 +585,23 @@ it.each(['material', 'atom'] as const)('switches %s filename icons in place with
   expect(visibleChanges).toBe(0); expect(viewChanges).toBe(0); expect(requests).toHaveLength(requestCount);
 });
 
-it('remote icon notifications repaint filename SVGs and the control without changing layout or reading state', async () => {
+it('remote icon notifications update the control and request a reload without changing layout or reading state', async () => {
+  const reload = vi.spyOn(pageNavigation, 'reload').mockImplementation(() => {});
   codePage('src/auth/file10.ts'); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
   await search('auth'); viewport().scrollTop = 240; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(paths()).toContain('src/auth/file30.ts'));
   const file = root().querySelector<HTMLAnchorElement>('[data-path="src/auth/file10.ts"]')!; file.focus();
   const beforePaths = paths(), beforeIcon = iconMarkup('src/auth/file10.ts'), requestCount = requests.length;
   const width = document.querySelector<HTMLElement>('#opsgittrees')!.style.width;
   GM_setValue('ogt:settings:v1', { ...await readSettings(), iconTheme: 'material' });
-  await vi.waitFor(() => expect(iconTheme().value).toBe('material'));
-  expect(iconMarkup('src/auth/file10.ts')).not.toBe(beforeIcon); expect(root().querySelector('[data-path="src/auth/file10.ts"]')).toBe(file);
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  expect(iconTheme().value).toBe('material');
+  expect(iconMarkup('src/auth/file10.ts')).toBe(beforeIcon); expect(root().querySelector('[data-path="src/auth/file10.ts"]')).toBe(file);
   expect(root().activeElement).toBe(file); expect(file.getAttribute('aria-selected')).toBe('true');
   expect(document.querySelector<HTMLElement>('#opsgittrees')!.style.width).toBe(width);
   expect(paths()).toEqual(beforePaths); expect(query().value).toBe('auth'); expect(viewport().scrollTop).toBe(240);
   GM_setValue('ogt:settings:v1', { ...await readSettings(), iconTheme: 'future-theme' });
-  await vi.waitFor(() => expect(iconTheme().value).toBe('default'));
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+  expect(iconTheme().value).toBe('default');
   expect(iconMarkup('src/auth/file10.ts')).toBe(beforeIcon); expect(root().activeElement).toBe(file);
   expect(paths()).toEqual(beforePaths); expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
 });
@@ -583,7 +621,7 @@ it('remote sidebar position notifications move the live layout without replacing
   expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
 });
 
-it('a remote theme change while collapsed uses the replacement index when reopened', async () => {
+it('a remote theme change while collapsed does not repaint the replacement index before reload', async () => {
   const initial = new TreeIndex(); initial.add([entry('initial.ts')]);
   sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(initial.view('complete')); await settleTree();
   const defaultIcon = iconMarkup('initial.ts');
@@ -594,6 +632,7 @@ it('a remote theme change while collapsed uses the replacement index when reopen
   sidebar.setCollapsed(false); await settleTree();
   expect(paths()).toEqual(['replacement.ts']); expect(iconTheme().value).toBe('atom');
   expect(iconMarkup('replacement.ts')).not.toBe(defaultIcon);
+  expect(root().querySelector('.icon-theme-status')!.textContent).toMatch(/Reloading|重新加载/);
 });
 
 it('an immediate icon choice survives an older acknowledgement, concurrent preference changes and refresh', async () => {
@@ -610,24 +649,26 @@ it('an immediate icon choice survives an older acknowledgement, concurrent prefe
   await search('auth'); viewport().scrollTop = 240; viewport().dispatchEvent(new Event('scroll')); await vi.waitFor(() => expect(paths()).toContain('src/auth/file30.ts'));
   const beforePaths = paths(), defaultIcon = iconMarkup('src/auth/file10.ts'), requestCount = requests.length;
   root().querySelector<HTMLButtonElement>('[aria-label="Open navigation settings"]')!.click(); iconTheme().focus();
-  const submit = vi.spyOn(settings, 'writeSettings'); let concurrent: Promise<void> | undefined; let atomIcon = '';
+  const reload = vi.spyOn(pageNavigation, 'reload').mockImplementation(() => {});
+  const submit = vi.spyOn(settings, 'writeSettings'); let concurrent: Promise<void> | undefined;
   try {
     iconTheme().value = 'material'; iconTheme().dispatchEvent(new Event('change'));
     expect(submit).toHaveBeenLastCalledWith({ iconTheme: 'material' }); await firstStarted.promise;
-    expect(iconMarkup('src/auth/file10.ts')).not.toBe(defaultIcon);
-    iconTheme().value = 'atom'; iconTheme().dispatchEvent(new Event('change')); atomIcon = iconMarkup('src/auth/file10.ts');
-    expect(atomIcon).not.toBe(defaultIcon); expect(root().activeElement).toBe(iconTheme());
+    expect(iconMarkup('src/auth/file10.ts')).toBe(defaultIcon); expect(reload).not.toHaveBeenCalled();
+    iconTheme().value = 'atom'; iconTheme().dispatchEvent(new Event('change'));
+    expect(root().activeElement).toBe(iconTheme()); expect(reload).not.toHaveBeenCalled();
     concurrent = writeSettings({ width: 340, shortcutsEnabled: false }); releaseFirst.resolve(); await concurrent; await nextStarted.promise;
     expect(submit).toHaveBeenLastCalledWith({ iconTheme: 'atom' }); expect(iconTheme().value).toBe('atom');
-    expect(iconMarkup('src/auth/file10.ts')).toBe(atomIcon); expect(document.querySelector<HTMLElement>('#opsgittrees')!.style.width).toBe('340px');
+    expect(document.querySelector<HTMLElement>('#opsgittrees')!.style.width).toBe('340px');
   } finally {
     releaseFirst.resolve(); releaseNext.resolve(); await concurrent;
     await vi.waitFor(async () => expect(await readSettings()).toEqual({ collapsed: false, width: 340, side: 'left', shortcutsEnabled: false, language: 'auto', iconTheme: 'atom' }));
   }
+  await vi.waitFor(() => expect(reload).toHaveBeenCalled());
   root().querySelector<HTMLButtonElement>('[aria-label="Close navigation settings"]')!.click();
   expect(query().value).toBe('auth'); expect(paths()).toEqual(beforePaths); expect(viewport().scrollTop).toBe(240); expect(requests).toHaveLength(requestCount);
   app.stop(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
-  expect(iconTheme().value).toBe('atom'); expect(iconMarkup('src/auth/file10.ts')).toBe(atomIcon);
+  expect(iconTheme().value).toBe('atom'); expect(iconMarkup('src/auth/file10.ts')).not.toBe(defaultIcon);
   expect(query().value).toBe('auth'); expect(paths()).toEqual(beforePaths); expect(viewport().scrollTop).toBe(240);
   expect(root().querySelector('.current')?.getAttribute('data-path')).toBe('src/auth/file10.ts');
 });
@@ -722,6 +763,75 @@ it('reuses unaffected tree rows when a directory is expanded and collapsed', asy
   source.click(); await settleTree();
   expect(root().querySelector<HTMLElement>('[data-path="docs"]')).toBe(docs);
 });
+it.each(['browsing', 'search'] as const)('does not traverse or save the %s tree when same-frame folder toggles cancel', async mode => {
+  const index = data();
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(index); await settleTree();
+  if (mode === 'search') await search('auth');
+  const before = sidebar.getView(), children = vi.spyOn(index.children, 'get'), save = vi.fn();
+  sidebar.onViewChange(save);
+  const path = mode === 'search' ? 'src' : 'docs';
+  const folder = root().querySelector<HTMLButtonElement>('[data-path="' + path + '"]')!;
+  folder.click(); folder.click(); await settleTree();
+  expect(children).not.toHaveBeenCalled(); expect(save).not.toHaveBeenCalled();
+  expect(folder.getAttribute('aria-expanded')).toBe(String(mode === 'search')); expect(sidebar.getView()).toEqual(before);
+});
+it('ignores a programmatic scroll clamped to the viewport bounds but saves a user scroll', async () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data()); await settleTree();
+  const element = viewport();
+  let offset = 0;
+  Object.defineProperty(element, 'scrollTop', { get: () => offset, set: (top: number) => { offset = Math.min(top, 24); } });
+  const changes = vi.fn(); sidebar.onViewChange(changes);
+  sidebar.restoreView({ browsing: { expanded: ['docs'], scrollTop: 48, anchorPath: 'src', anchorOffset: 0 }, search: null });
+  expect(element.scrollTop).toBe(24);
+  element.dispatchEvent(new Event('scroll')); await settleTree();
+  expect(changes).not.toHaveBeenCalled();
+  element.scrollTop = 0; element.dispatchEvent(new Event('scroll')); await settleTree();
+  expect(changes).toHaveBeenCalledTimes(1);
+});
+it('keeps a child expansion queued in the same frame as its parent closes', async () => {
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(data());
+  const parent = root().querySelector<HTMLButtonElement>('[data-path="src"]')!;
+  parent.click(); await settleTree();
+  root().querySelector<HTMLButtonElement>('[data-path="src/auth"]')!.click(); parent.click(); await settleTree();
+  expect(paths()).toEqual(['docs', 'src']); expect(sidebar.getView().browsing.expanded).toEqual(['src/auth']);
+  parent.click(); await settleTree();
+  expect(paths()).toContain('src/auth/file00.ts');
+});
+it('saves the last folder toggle on pagehide before its frame paints', async () => {
+  codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click();
+  window.dispatchEvent(new Event('pagehide'));
+  expect(paths()).not.toContain('docs/help.md');
+  expect((await readView(context, await readAuthScope()))?.browsing.expanded).toEqual(['docs']);
+});
+it('does not rewrite reading state on every folder toggle', async () => {
+  codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
+  const writes = vi.spyOn(values, 'set'), viewWrites = () => writes.mock.calls.filter(([key]) => String(key).startsWith('ogt:data:v1:["view"'));
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    root().querySelector<HTMLButtonElement>('[data-path="docs"]')!.click();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(paths()).toContain('docs/help.md'); expect(viewWrites()).toEqual([]);
+  } finally { vi.useRealTimers(); }
+  window.dispatchEvent(new Event('pagehide'));
+  await vi.waitFor(async () => expect((await readView(context, await readAuthScope()))?.browsing.expanded).toEqual(['docs']));
+  expect(viewWrites()).toHaveLength(1);
+});
+it('keeps the scroll anchor and window when a single row is inserted above it in a long tree', async () => {
+  const index = new TreeIndex();
+  index.add([entry('a', 'tree'), entry('a/one.ts'), ...Array.from({ length: 9_999 }, (_, i) => entry('file' + String(i).padStart(4, '0') + '.ts'))]);
+  sidebar = mountSidebar(defaultSettings); sidebar.setContext({ kind: 'code', context }); sidebar.setIndex(index.view('complete')); await settleTree();
+  viewport().scrollTop = 126; viewport().dispatchEvent(new Event('scroll')); await settleTree();
+  expect(sidebar.getView().browsing).toMatchObject({ anchorPath: 'file0004.ts', anchorOffset: 6 });
+  const folder = root().querySelector<HTMLButtonElement>('[data-path="a"]')!;
+  folder.click(); await settleTree();
+  expect(viewport().scrollTop).toBe(150); expect(paths()).toContain('a/one.ts');
+  expect(root().querySelector<HTMLElement>('.canvas')!.style.height).toBe('240024px');
+  expect(paths().length).toBeLessThan(50);
+  folder.click(); await settleTree();
+  expect(viewport().scrollTop).toBe(126); expect(paths()).not.toContain('a/one.ts');
+});
+
 it.each(['default', 'material', 'atom'] as const)('coalesces rapid folder toggles with %s icons and bounds rendered rows while scrolling', async theme => {
   const index = new TreeIndex();
   index.add([entry('a', 'tree'), ...Array.from({ length: 1000 }, (_, i) => entry('a/file' + String(i).padStart(4, '0') + '.ts')), entry('z', 'tree'), entry('z/last.ts')]);

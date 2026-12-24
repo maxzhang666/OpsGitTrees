@@ -26,7 +26,6 @@ export class RepositorySession {
   private readonly canRender: () => boolean;
   private readonly onComplete: (view: IndexView) => void;
   private readonly onPrivateFailure: () => void;
-  private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private frame = 0;
   private cacheWarning: Text | undefined;
   private currentIndex: IndexView | undefined;
@@ -76,9 +75,7 @@ export class RepositorySession {
       }
     }, this.controller.signal);
   }
-  scheduleViewSave(): void { clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => this.saveView(), 300); }
   saveView(): void {
-    clearTimeout(this.saveTimer); this.saveTimer = undefined;
     if (this.stopped) return;
     const view = this.sidebar.getView();
     void writeView(this.context, this.scope, view).catch(error => {
@@ -86,9 +83,11 @@ export class RepositorySession {
     });
   }
   resume(): void { this.preloadHandle?.resume(); }
-  prioritize(paths: readonly string[]): void { this.preloadHandle?.prioritize(paths); }
+  prioritize(paths: readonly string[]): void {
+    if (this.currentIndex?.state !== 'complete') this.preloadHandle?.prioritize(paths);
+  }
   stop(save = true): void {
-    if (save) this.saveView(); else { clearTimeout(this.saveTimer); this.saveTimer = undefined; }
+    if (save) this.saveView();
     this.stopped = true; this.controller.abort(); this.preloadHandle = undefined;
   }
   private publish(view: IndexView): void {

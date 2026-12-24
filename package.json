@@ -1,6 +1,6 @@
 {
   "name": "opsgittrees",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.30.3",
@@ -23,7 +23,6 @@
     "vitest": "5.1.1"
   },
   "dependencies": {
-    "@tanstack/virtual-core": "3.22.2",
     "lit": "3.3.2",
     "lucide": "1.80.0"
   }
