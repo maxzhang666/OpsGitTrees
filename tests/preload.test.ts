@@ -368,3 +368,29 @@ it('non-empty root 404 remains failed', async () => {
     await navigator.locks.request('opsgittrees:storage', async () => undefined);
   }
 });
+it('paused in a hidden tab resumes when the tab becomes visible again', async () => {
+  setHttpHandler(async ({ url }) => {
+    const u = new URL(url), id = u.pathname.split('/').pop();
+    return { body: { sha: id, truncated: id === sha(2) && !!u.search, tree: id === sha(2) ? u.search ? [] : [entry('a', 'tree', 4)] : [entry('file.ts')] } };
+  });
+  let latest: IndexView | undefined;
+  const controller = new AbortController();
+  startPreload(context, scope, createGitHubClient(null), value => { latest = value; }, controller.signal);
+  try {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      visibility.mockReturnValue('hidden');
+      await vi.waitFor(() => expect(latest?.pending).toBe(1));
+      // No requests are made while hidden; the task stays queued.
+      await Promise.resolve();
+      expect(requests).toHaveLength(0);
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.waitFor(() => expect(latest?.state).toBe('complete'));
+      expect(requests.length).toBeGreaterThan(0);
+    } finally { visibility.mockRestore(); }
+  } finally {
+    controller.abort();
+    await navigator.locks.request('opsgittrees:storage', async () => undefined);
+  }
+});

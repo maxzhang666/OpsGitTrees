@@ -17,6 +17,8 @@ function installIndexedDb(): void {
       return { onabort: undefined as (() => void) | undefined, objectStore: () => ({
         get: (key: string) => request(() => data.get(key)),
         put: (value: unknown, key: string) => request(() => { data.set(key, value); return key; }),
+        delete: (key: string) => request(() => data.delete(key)),
+        getAllKeys: () => request(() => [...data.keys()]),
       }) };
     },
   };

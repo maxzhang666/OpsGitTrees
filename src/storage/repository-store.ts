@@ -1,4 +1,5 @@
 import { GM, GM_setValue } from '$';
+import { deleteBlob, listBlobKeys, readBlob, writeBlob } from '../blob-store';
 import { isAuthScopeCurrent, readAuthScope, withAuthLock } from '../credentials';
 import { parseTreeResponse } from '../github';
 import type { AuthScope, CommitContext, RepoContext, TreeCacheValue, TreeResponse, ViewState } from '../types';
@@ -36,6 +37,19 @@ function stalePrivateScopeForKey(key: string): string | null {
   const scope = key.startsWith(cachePrefix) ? cacheScopeForKey(key) : legacyScopeForKey(key, 'tree') ?? legacyScopeForKey(key, 'view');
   return scope && scope !== 'public' ? scope : null;
 }
+// Tree blocks live in IndexedDB: ScriptCat rewrites a script's whole GM record on every
+// write, so keeping multi-megabyte blocks in GM made each block write stall the browser.
+function isCacheKey(key: string): boolean { return key.startsWith(cachePrefix); }
+async function readRaw(key: string): Promise<unknown> {
+  return isCacheKey(key) ? readBlob<string>(key) : GM.getValue<unknown>(key);
+}
+async function deleteRaw(key: string): Promise<void> {
+  if (isCacheKey(key)) { await deleteBlob(key); return; }
+  await GM.deleteValue(key);
+}
+async function storedKeys(): Promise<string[]> {
+  return [...new Set([...await listBlobKeys(), ...await GM.listValues()])];
+}
 async function allowed(context: CommitContext, scope: AuthScope): Promise<boolean> {
   if (context.visibility === 'public') return true;
   const now = await readAuthScope();
@@ -43,7 +57,7 @@ async function allowed(context: CommitContext, scope: AuthScope): Promise<boolea
 }
 async function readCacheRecord(key: string, context: CommitContext, scope: AuthScope): Promise<CacheRecord | null> {
   if (!await allowed(context, scope)) return null;
-  const raw = await measureAsync('cache.block.get', 0, () => GM.getValue(key));
+  const raw = await measureAsync('cache.block.get', 0, () => readRaw(key));
   if (typeof raw === 'string') countPerformance('cache.block.readChars', raw.length);
   const record = measureSync('cache.block.validate', typeof raw === 'string' ? raw.length : 0, () => parseCache(key, raw));
   if (!record || record.scope !== cacheScope(context, scope) || record.private !== (context.visibility !== 'public') || !await allowed(context, scope)) return null;
@@ -53,9 +67,9 @@ async function readCacheRecord(key: string, context: CommitContext, scope: AuthS
 async function deleteUnchanged(key: string, raw: unknown, scope: AuthScope): Promise<boolean> {
   return withAuthLock(async () => {
     if (!isAuthScopeCurrent(scope)) return false;
-    const current = await GM.getValue(key);
+    const current = await readRaw(key);
     if (!isAuthScopeCurrent(scope) || current !== raw) return false;
-    await GM.deleteValue(key);
+    await deleteRaw(key);
     return true;
   });
 }
@@ -74,26 +88,26 @@ async function finishWrite(key: string, serialized: string, context: CommitConte
   }
 }
 export async function countDirectoryCache(): Promise<number> {
-  const keys = await measureAsync('cache.directory_count.list', 0, () => GM.listValues());
+  const keys = await measureAsync('cache.directory_count.list', 0, () => storedKeys());
   let count = 0;
   for (const key of keys) if (key.startsWith(cachePrefix) || legacyScopeForKey(key, 'tree') !== null) count++;
   return count;
 }
 export async function clearDirectoryCache(): Promise<void> {
   await measureAsync('cache.directory_clear.locked', 0, () => withStorageLock(async () => {
-    const keys = await measureAsync('cache.directory_clear.list', 0, () => GM.listValues());
-    for (const key of keys) if (key.startsWith(cachePrefix) || legacyScopeForKey(key, 'tree') !== null) await GM.deleteValue(key);
+    const keys = await measureAsync('cache.directory_clear.list', 0, () => storedKeys());
+    for (const key of keys) if (key.startsWith(cachePrefix) || legacyScopeForKey(key, 'tree') !== null) await deleteRaw(key);
   }));
 }
 export async function purgePrivateData(): Promise<void> {
   await measureAsync('cache.private_cleanup.locked', 0, () => withStorageLock(async () => {
     const scope = await readAuthScope();
-    const keys = await measureAsync('cache.private_cleanup.list', 0, () => GM.listValues());
+    const keys = await measureAsync('cache.private_cleanup.list', 0, () => storedKeys());
     for (const key of keys) {
       if (!isAuthScopeCurrent(scope)) return;
       const staleScope = stalePrivateScopeForKey(key);
       if (staleScope === null || staleScope === scope.id) continue;
-      const raw = await measureAsync('cache.private_cleanup.get', 0, () => GM.getValue<unknown>(key));
+      const raw = await measureAsync('cache.private_cleanup.get', 0, () => readRaw(key));
       if (!isAuthScopeCurrent(scope)) return;
       await deleteUnchanged(key, raw, scope);
     }
@@ -114,7 +128,7 @@ async function writeRecord(key: string, context: CommitContext, scope: AuthScope
     if (!await allowed(context, scope)) throw new DOMException('Authorization changed', 'AbortError');
     const serialized = measureSync('cache.write.serialize', units, () => JSON.stringify(record));
     if (record.schema === 2 && record.kind === 'response') {
-      const raw = await measureAsync('cache.write.previous_get', 0, () => GM.getValue<unknown>(key));
+      const raw = await measureAsync('cache.write.previous_get', 0, () => readRaw(key));
       const previous = measureSync('cache.write.previous_validate', typeof raw === 'string' ? raw.length : 0, () => parseCache(key, raw));
       if (!await allowed(context, scope)) throw new DOMException('Authorization changed', 'AbortError');
       if (record.response.truncated && (previous?.kind === 'split' || (previous?.kind === 'response' && !previous.response.truncated))) {
@@ -122,7 +136,7 @@ async function writeRecord(key: string, context: CommitContext, scope: AuthScope
         return;
       }
     }
-    await measureAsync('cache.write.set', serialized.length, () => GM.setValue(key, serialized));
+    await measureAsync('cache.write.set', serialized.length, () => writeBlob(key, serialized));
     await finishWrite(key, serialized, context, scope);
   }));
 }

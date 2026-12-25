@@ -68,6 +68,9 @@ export function startPreload(context: RepoContext, scope: AuthScope, client: Git
   }
   function schedule(): void {
     if (!current()) return;
+    // Directory preloading walks the whole repository; keep it from running (and writing cache
+    // blocks) in a background tab where nobody can see the result.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     const quota = client.quota;
     if (quota.resumeAt && Date.now() >= quota.resumeAt) { quota.remaining = null; quota.resumeAt = null; }
     queue.sort((a, b) => priority(a) - priority(b));
@@ -169,7 +172,9 @@ export function startPreload(context: RepoContext, scope: AuthScope, client: Git
       if (current()) { emit(); schedule(); }
     }
   }
-  signal.addEventListener('abort', () => { clearTimeout(timer); queue.length = 0; missing.length = 0; responses.clear(); }, { once: true });
+  const onVisibilityChange = () => { if (document.visibilityState !== 'hidden' && current()) schedule(); };
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  signal.addEventListener('abort', () => { clearTimeout(timer); queue.length = 0; missing.length = 0; responses.clear(); document.removeEventListener('visibilitychange', onVisibilityChange); }, { once: true });
   queueMicrotask(() => { if (current()) { emit(); schedule(); } });
   return {
     resume() {
