@@ -10,6 +10,7 @@
 // @match              https://github.com/*
 // @sandbox            DOM
 // @connect            api.github.com
+// @connect            github.com
 // @connect            cdn.jsdelivr.net
 // @grant              GM.addValueChangeListener
 // @grant              GM.deleteValue
@@ -41,7 +42,38 @@
 		"Keyboard shortcuts": "键盘快捷键",
 		"Alt+Shift+O: expand or collapse the sidebar. Alt+Shift+F: find a file or path.": "Alt+Shift+O：展开／收起侧栏；Alt+Shift+F：查找文件或路径。",
 		"Token management": "Token 管理",
-		"Token saved": "Token 已保存",
+		"Unexpected response from GitHub sign-in.": "GitHub 登录响应异常，未保存新授权。",
+		"The code expired. Start GitHub sign-in again.": "设备码已过期，请重新发起 GitHub 登录。",
+		"GitHub authorization expired or was revoked. Sign in again.": "GitHub 授权已过期或被撤销，请重新登录。",
+		"GitHub sign-in rate limit reached. Try again later.": "GitHub 登录请求已限流，请稍后再试。",
+		"GitHub sign-in failed (HTTP {status}).": "GitHub 登录失败（HTTP {status}）。",
+		"GitHub sign-in was denied. Your previous settings were kept.": "已拒绝 GitHub 登录，原有设置未变。",
+		"Device Flow is disabled for this OAuth app.": "此 OAuth 应用未开启 Device Flow。",
+		"Could not reach GitHub sign-in. Check permission to connect to github.com.": "无法连接 GitHub 登录服务，请检查脚本管理器是否允许访问 github.com。",
+		"GitHub granted different permissions. Nothing was saved. Review access on GitHub and sign in again.": "GitHub 返回的授权范围与选择不符，未保存。请在 GitHub 检查授权后重新登录。",
+		"GitHub rejected OAuth access (HTTP 401). Sign in again.": "GitHub 拒绝了 OAuth 访问（HTTP 401），请重新登录。",
+		"Sign in with GitHub": "使用 GitHub 登录",
+		"Use OAuth": "切换至 OAuth",
+		"Disconnect OAuth": "断开 OAuth",
+		"Access private repositories": "访问私有仓库",
+		"The repo permission includes write access wherever you have it. For read-only access, use a fine-grained PAT.": "repo 权限包含你已有的写入权限。如需严格只读，请用细粒度 PAT。",
+		"Copy code": "复制短码",
+		"Copied": "已复制",
+		"Copy failed. Copy manually.": "复制失败，请手动复制。",
+		"Enter code on github.com/login/device ↗": "前往 github.com/login/device 输入短码 ↗",
+		"Only enter a code you requested here. Never share it.": "仅输入你在这里主动申请的短码，不要分享。",
+		"Review or revoke OAuth access ↗": "查看或撤销 OAuth 授权 ↗",
+		"Personal access token (PAT)": "个人访问令牌（PAT）",
+		"Use PAT": "切换至 PAT",
+		"Clear PAT": "清除 PAT",
+		"Active: {method}": "当前使用：{method}",
+		"repo (read/write)": "repo（读写）",
+		"Public only": "仅公开仓库",
+		"Local {method} removed. Revoke it separately on GitHub.": "已移除本地 {method}，如需撤销请另行前往 GitHub。",
+		"API requests now use {method} · @{login}.": "API 请求现在使用 {method} · @{login}。",
+		"Requesting a code from GitHub…": "正在向 GitHub 申请短码…",
+		"Waiting for approval on GitHub. Code expires at {time}.": "等待你在 GitHub 确认，短码于 {time} 过期。",
+		"Could not save the renewed GitHub authorization. Sign in again.": "无法保存已续期的 GitHub 授权，请重新登录。",
 		"Token input is unavailable in this execution context. Reinstall the current script with content / DOM isolation enabled, then reload GitHub. No Token was requested.": "当前执行环境无法输入 Token。请以 content／DOM 隔离模式重新安装脚本并刷新 GitHub；尚未读取 Token。",
 		"{stage} stage: {error}": "{stage}阶段：{error}",
 		"input": "输入",
@@ -50,13 +82,12 @@
 		"API check: {error}": "API 检查：{error}",
 		"Cancelled or authorization changed. Candidate not saved.": "已取消或授权已变更，未保存候选 Token。",
 		"Userscript storage could not be accessed. Check the manager before retrying.": "无法访问脚本存储，请检查脚本管理器后重试。",
-		"Local Token cleared. Private cache is invalidated. Revoke the Token separately on GitHub if needed.": "已清除本地 Token，私有缓存已失效。如需撤销 Token，请另行前往 GitHub 操作。",
 		"Close Token configuration": "关闭 Token 配置",
 		"Show Token": "显示 Token",
 		"Hide Token": "隐藏 Token",
 		"Verify & save": "验证并保存",
-		"Cancel check": "取消检查",
-		"Check saved Token": "检查已保存的 Token",
+		"Cancel": "取消",
+		"Check identity": "检查当前身份",
 		"Create a fine-grained Token ↗": "创建细粒度 Token ↗",
 		"How to create a fine-grained Token": "如何创建细粒度 Token",
 		"Open the “Create a fine-grained Token” link above. Enter a name and expiration, then select the Resource owner that owns the repository.": "点击上方“创建细粒度 Token”链接，填写 Token 名称、有效期，并在 Resource owner 中选择目标仓库所属的个人账户或组织。",
@@ -67,11 +98,10 @@
 		"Manage / revoke on GitHub ↗": "在 GitHub 管理／撤销 ↗",
 		"Minimum access": "最小权限",
 		"Contents: Read-only · Metadata: Read-only": "Contents、Metadata：只读",
-		"This page can read the Token. Clearing locally does not revoke it on GitHub.": "此页面可读取 Token。本地清除不会在 GitHub 撤销它。",
+		"Page scripts can read the PAT field. Clearing local credentials does not revoke them on GitHub.": "页面脚本可读取 PAT 输入框。本地清除不会撤销 GitHub 授权。",
 		"Not configured": "未配置",
-		"Token · public and private repositories": "Token · 公开和私有仓库",
-		"Anonymous": "匿名",
-		"Cancelling the check…": "正在取消检查…",
+		"Anonymous · saved credentials inactive": "当前匿名，已保存的凭据未启用",
+		"Cancelling…": "正在取消…",
 		"Checking identity with GitHub. Candidate is not saved yet…": "正在向 GitHub 验证身份，候选 Token 尚未保存…",
 		"Saved and read back from userscript storage. API account: @{login}. Repository permissions are checked separately.": "已写入脚本存储并读回确认。API 账户：@{login}。仓库权限需单独检查。",
 		"Token saved. API requests now use @{login}.": "Token 已保存，API 请求现在使用 @{login}。",
@@ -138,14 +168,13 @@
 		"Directory loading failed": "目录加载失败",
 		"Directory index incomplete": "目录索引不完整",
 		"Try again after {time}.": "可在 {time} 后重试。",
-		"No Token configured: requests use the anonymous API quota. GitHub sign-in does not authorize the script. Wait or configure a read-only Token.": "未配置 Token，当前使用匿名 API 额度。登录 GitHub 网页不会为脚本 API 授权。可等待额度恢复，或配置只读 Token。",
-		"Configure a read-only Token": "配置只读 Token",
+		"Using anonymous quota. Wait, sign in with GitHub or configure a PAT.": "当前使用匿名额度。可等待额度恢复、使用 GitHub 登录或配置 PAT。",
+		"Sign in or configure a PAT": "登录或配置 PAT",
 		"Repository files": "仓库文件",
 		"Enable Alt+Shift+O / Alt+Shift+F": "启用 Alt+Shift+O / Alt+Shift+F 快捷键",
 		"GitHub API authentication": "GitHub API 认证",
 		"Manage Token…": "管理 Token…",
 		"Open Token configuration dialog": "打开 Token 配置弹窗",
-		"Clear local Token": "清除本地 Token",
 		"Check current repository": "检查当前仓库",
 		"FILES ›": "文件 ›",
 		"‹ FILES": "‹ 文件",
@@ -167,14 +196,14 @@
 		"paused": "已暂停",
 		"failed": "失败",
 		"empty": "空仓库",
-		"Token saved · @{login}": "Token 已保存 · @{login}",
+		"{method} · @{login}": "{method} · @{login}",
 		"No Token configured.": "未配置 Token。",
 		"The operation failed. Check the network and userscript manager storage permissions.": "操作失败，请检查网络和脚本管理器的存储权限。",
 		"Settings could not be saved.": "无法保存设置。",
 		"Reading position could not be saved. Check manager storage.": "无法保存阅读位置，请检查脚本管理器的存储。",
 		"Could not read the current GitHub page context.": "无法读取当前 GitHub 页面上下文。",
 		"GitHub page context is not recognized. No branch or commit was guessed.": "无法识别 GitHub 页面上下文，未猜测分支或提交。",
-		"Configure a fine-grained read-only PAT in Settings → API authentication to read this repository.": "请在“设置 → API 认证”中配置细粒度只读 PAT，以读取此仓库。",
+		"Sign in with private repository access or configure a read-only PAT in Settings → GitHub API authentication.": "请在“设置 → GitHub API 认证”中登录并勾选“访问私有仓库”，或配置只读 PAT。",
 		"Persistent cache unavailable; index remains usable in memory.": "持久化缓存不可用，仍可使用内存中的索引。",
 		"Repository directory cache": "仓库目录缓存",
 		"Clear directory cache": "清理目录缓存",
@@ -391,7 +420,11 @@
 				Accept: "application/vnd.github+json",
 				"X-GitHub-Api-Version": "2026-03-10"
 			};
-			if (token) headers.Authorization = "Bearer " + token;
+			if (token) {
+				const access = typeof token === "function" ? await token() : token;
+				if (signal.aborted) throw abortError();
+				headers.Authorization = "Bearer " + access;
+			}
 			const pending = _GM.xmlHttpRequest({
 				method: "GET",
 				url: "https://api.github.com" + path,
@@ -425,7 +458,7 @@
 					if (quota.remaining === 0 && (!quota.resumeAt || quota.resumeAt <= now)) quota.resumeAt = quota.blockedUntil;
 					throw new ApiError("rate", msg("GitHub rate limit reached. Resume after {time}.", { time: new Date(quota.blockedUntil) }), quota.blockedUntil);
 				}
-				if (response.status === 401) throw new ApiError("auth", msg("GitHub rejected the Token (HTTP 401): invalid, expired or revoked. Replace or clear it in the Token configuration dialog."));
+				if (response.status === 401) throw new ApiError("auth", typeof token === "function" ? msg("GitHub rejected OAuth access (HTTP 401). Sign in again.") : msg("GitHub rejected the Token (HTTP 401): invalid, expired or revoked. Replace or clear it in the Token configuration dialog."));
 				if (response.status === 403) throw new ApiError("forbidden", msg(values.has("x-github-sso") ? "Organization SSO authorization is required." : "GitHub denied access. Check repository scope, organization approval and read-only permissions."));
 				if (response.status === 404) throw new ApiError("not-found", msg("Repository or object not found, or the current credential has no access."));
 				if (response.status === 409) throw new ApiError("conflict", msg("GitHub reported a repository conflict; this response alone does not prove it is empty."));
@@ -485,20 +518,156 @@
 			}
 		};
 	}
-	var key = "ogt:credentials:v1";
-	var empty = {
-		id: "anonymous",
-		token: null,
-		login: null
-	};
-	async function current() {
-		return await _GM.getValue(key, empty);
+	var clientId = "Ov23li7bzngKTY1S5NeV";
+	var deviceUrl = "https://github.com/login/device/code";
+	var tokenUrl = "https://github.com/login/oauth/access_token";
+	var verificationUrl = "https://github.com/login/device";
+	var invalid = () => new ApiError("invalid", msg("Unexpected response from GitHub sign-in."));
+	var expired = msg("The code expired. Start GitHub sign-in again.");
+	var reconnect = msg("GitHub authorization expired or was revoked. Sign in again.");
+	async function post(url, fields, signal) {
+		signal?.throwIfAborted();
+		const request = _GM.xmlHttpRequest({
+			method: "POST",
+			url,
+			anonymous: true,
+			redirect: "error",
+			timeout: 3e4,
+			responseType: "json",
+			headers: {
+				Accept: "application/json",
+				"Content-Type": "application/x-www-form-urlencoded"
+			},
+			data: new URLSearchParams({
+				client_id: clientId,
+				...fields
+			}).toString()
+		});
+		const abort = () => request.abort();
+		signal?.addEventListener("abort", abort, { once: true });
+		try {
+			const { status, finalUrl, response } = await request;
+			signal?.throwIfAborted();
+			if (finalUrl !== url) throw invalid();
+			if (status === 429) throw new ApiError("rate", msg("GitHub sign-in rate limit reached. Try again later."));
+			if (status !== 200 && status !== 400) throw new ApiError("network", msg("GitHub sign-in failed (HTTP {status}).", { status }));
+			if (!response || typeof response !== "object" || Array.isArray(response)) throw invalid();
+			switch (response.error) {
+				case "access_denied": throw new ApiError("auth", msg("GitHub sign-in was denied. Your previous settings were kept."));
+				case "device_flow_disabled": throw new ApiError("auth", msg("Device Flow is disabled for this OAuth app."));
+				case "expired_token": throw new ApiError("auth", expired);
+				case "bad_refresh_token": throw new ApiError("auth", reconnect);
+				case "slow_down":
+				case "authorization_pending": return response;
+				case void 0: if (status === 200) return response;
+			}
+			throw invalid();
+		} catch (error) {
+			signal?.throwIfAborted();
+			if (error instanceof ApiError) throw error;
+			throw new ApiError("network", msg("Could not reach GitHub sign-in. Check permission to connect to github.com."));
+		} finally {
+			signal?.removeEventListener("abort", abort);
+		}
 	}
-	var scopeOf = (value) => ({
-		id: value.id,
-		login: value.login,
-		authenticated: !!value.token
-	});
+	function seconds(value) {
+		return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+	}
+	function tokens(data, privateRepos) {
+		if (typeof data.access_token !== "string" || !data.access_token || data.token_type !== "bearer" || typeof data.scope !== "string") throw invalid();
+		const scopes = data.scope.split(/[,\s]+/).filter((scope) => scope && scope !== "offline_access");
+		if (privateRepos ? scopes.length !== 1 || scopes[0] !== "repo" : scopes.length !== 0) throw new ApiError("auth", msg("GitHub granted different permissions. Nothing was saved. Review access on GitHub and sign in again."));
+		const result = {
+			token: data.access_token,
+			privateRepos
+		};
+		if (data.expires_in !== void 0 || data.refresh_token !== void 0) {
+			if (!seconds(data.expires_in) || !seconds(data.refresh_token_expires_in) || typeof data.refresh_token !== "string" || !data.refresh_token) throw invalid();
+			const now = Date.now();
+			result.rotation = {
+				refreshToken: data.refresh_token,
+				expiresAt: now + data.expires_in * 1e3,
+				refreshUntil: now + data.refresh_token_expires_in * 1e3
+			};
+		}
+		return result;
+	}
+	async function authorizeDevice(privateRepos, show, signal) {
+		const data = await post(deviceUrl, privateRepos ? { scope: "repo" } : {}, signal);
+		if (data.verification_uri !== "https://github.com/login/device" || typeof data.device_code !== "string" || !data.device_code || typeof data.user_code !== "string" || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(data.user_code) || !seconds(data.expires_in) || !seconds(data.interval)) throw invalid();
+		const deadline = Date.now() + data.expires_in * 1e3;
+		let interval = data.interval;
+		show(data.user_code, deadline);
+		while (Date.now() < deadline) {
+			signal.throwIfAborted();
+			const { promise, resolve, reject } = Promise.withResolvers();
+			const timer = setTimeout(resolve, Math.min(interval * 1e3, deadline - Date.now()));
+			const abort = () => {
+				clearTimeout(timer);
+				reject(signal.reason);
+			};
+			signal.addEventListener("abort", abort, { once: true });
+			try {
+				await promise;
+			} finally {
+				signal.removeEventListener("abort", abort);
+			}
+			if (Date.now() >= deadline) break;
+			const reply = await post(tokenUrl, {
+				device_code: data.device_code,
+				grant_type: "urn:ietf:params:oauth:grant-type:device_code"
+			}, signal);
+			if (reply.error === "authorization_pending") continue;
+			if (reply.error === "slow_down") {
+				interval = Math.max(interval + 5, seconds(reply.interval) ? reply.interval : 0);
+				continue;
+			}
+			return tokens(reply, privateRepos);
+		}
+		throw new ApiError("auth", expired);
+	}
+	async function refreshOAuth(previous) {
+		if (!previous.rotation || Date.now() >= previous.rotation.refreshUntil) throw new ApiError("auth", reconnect);
+		const next = tokens(await post(tokenUrl, {
+			grant_type: "refresh_token",
+			refresh_token: previous.rotation.refreshToken
+		}), previous.privateRepos);
+		if (!next.rotation) throw invalid();
+		return next;
+	}
+	var key = "ogt:credentials:v1";
+	var empty = { id: "anonymous" };
+	function normalize(value) {
+		if (!("token" in value)) return value;
+		if (!value.token || !value.login) return { id: value.id };
+		return {
+			id: value.id,
+			method: "pat",
+			pat: {
+				token: value.token,
+				login: value.login
+			}
+		};
+	}
+	async function current() {
+		return normalize(await _GM.getValue(key, empty));
+	}
+	function scopeOf(value) {
+		const { id, method, pat, oauth } = value;
+		const active = method && value[method];
+		return {
+			id,
+			method,
+			authenticated: !!active,
+			login: active?.login ?? null,
+			patLogin: pat?.login,
+			oauthLogin: oauth?.login,
+			privateRepos: oauth?.privateRepos
+		};
+	}
+	function changed() {
+		return new DOMException("Authorization changed", "AbortError");
+	}
 	function isAbortError(error) {
 		return error !== null && typeof error === "object" && "name" in error && error.name === "AbortError";
 	}
@@ -507,25 +676,54 @@
 	}
 	async function readSavedToken(scope) {
 		const value = await current();
-		if (scope.id !== value.id || scope.authenticated !== !!value.token) throw new DOMException("Authorization changed", "AbortError");
-		return value.token;
+		if (scope.id !== value.id) throw changed();
+		return value.pat?.token ?? null;
 	}
 	function isAuthScopeCurrent(scope) {
-		const value = _GM_getValue(key, empty);
-		return scope.id === value.id && scope.authenticated === !!value.token;
+		const value = normalize(_GM_getValue(key, empty));
+		return scope.id === value.id && scope.authenticated === !!(value.method && value[value.method]);
 	}
 	function withAuthLock(operation) {
 		return navigator.locks.request("opsgittrees:authorization", operation);
 	}
+	function activeOAuth(value, scope) {
+		if (value.id !== scope.id || value.method !== "oauth" || !value.oauth) throw changed();
+		return value.oauth;
+	}
+	async function oauthAccess(scope) {
+		const saved = activeOAuth(normalize(_GM_getValue(key, empty)), scope);
+		if (!saved.rotation || saved.rotation.expiresAt > Date.now() + 6e4) return saved.token;
+		return navigator.locks.request("opsgittrees:oauth-refresh", async () => {
+			const previous = activeOAuth(await current(), scope);
+			if (!previous.rotation || previous.rotation.expiresAt > Date.now() + 6e4) return previous.token;
+			const next = await refreshOAuth(previous);
+			return withAuthLock(async () => {
+				const latest = await current();
+				if (latest.oauth?.rotation?.refreshToken !== previous.rotation?.refreshToken) throw changed();
+				const oauth = {
+					...next,
+					login: previous.login
+				};
+				await _GM.setValue(key, {
+					...latest,
+					oauth
+				});
+				const stored = await current();
+				if (stored.oauth?.token !== oauth.token || stored.oauth.rotation?.refreshToken !== oauth.rotation?.refreshToken) throw new ApiError("auth", msg("Could not save the renewed GitHub authorization. Sign in again."));
+				return activeOAuth(stored, scope).token;
+			});
+		});
+	}
 	async function getGitHubClient(scope) {
 		const value = await current();
-		if (scope.id !== value.id || scope.authenticated !== !!value.token) throw new DOMException("Authorization changed", "AbortError");
-		return createGitHubClient(value.token);
+		if (scope.id !== value.id || scope.authenticated !== !!(value.method && value[value.method])) throw changed();
+		if (value.method === "oauth") return createGitHubClient(() => oauthAccess(scope));
+		return createGitHubClient(value.method === "pat" ? value.pat.token : null);
 	}
 	function observeAuthScope(listener) {
 		let stopped = false;
-		const registration = Promise.resolve(_GM.addValueChangeListener(key, (_name, _old, value) => {
-			if (!stopped) listener(scopeOf(value || empty));
+		const registration = Promise.resolve(_GM.addValueChangeListener(key, (_name, old, value) => {
+			if (!stopped && old?.id !== value?.id) listener(scopeOf(normalize(value || empty)));
 		}));
 		return () => {
 			stopped = true;
@@ -545,48 +743,138 @@
 	async function configureToken(input, signal = new AbortController().signal) {
 		const token = input.trim();
 		if (!token) throw new CredentialError("input", msg("Enter a Token to verify and save."));
+		return verifyAndSave(await current(), { token }, signal);
+	}
+	async function signInWithGitHub(privateRepos, show, signal) {
 		const before = await current();
+		const tokens = await authorizeDevice(privateRepos, show, signal);
+		if (!isAuthScopeCurrent(scopeOf(before))) throw changed();
+		return verifyAndSave(before, tokens, signal);
+	}
+	async function verifyAndSave(before, candidate, signal) {
 		let identity;
 		try {
-			identity = await createGitHubClient(token).getIdentity(signal);
+			identity = await createGitHubClient(candidate.token).getIdentity(signal);
 		} catch (error) {
 			if (signal.aborted || isAbortError(error)) throw new DOMException("Token check cancelled", "AbortError");
 			throw new CredentialError("identity", msg("{error} Existing credential kept.", { error: error instanceof ApiError ? error.detail : msg("Identity request could not be completed.") }));
 		}
+		return update(before.id, (latest) => "privateRepos" in candidate ? {
+			...latest,
+			method: "oauth",
+			oauth: {
+				...candidate,
+				login: identity.login
+			}
+		} : {
+			...latest,
+			method: "pat",
+			pat: {
+				...candidate,
+				login: identity.login
+			}
+		}, signal);
+	}
+	async function selectCredential(method, scope) {
+		return update(scope.id, (latest) => {
+			if (!latest[method]) throw changed();
+			return {
+				...latest,
+				method
+			};
+		});
+	}
+	async function clearToken(method = "pat", scope) {
+		await update(scope?.id, (latest) => {
+			const value = { ...latest };
+			delete value[method];
+			if (value.method === method) delete value.method;
+			return value;
+		});
+	}
+	function update(expected, apply, signal) {
 		return withAuthLock(async () => {
 			const latest = await current();
-			if (signal.aborted || latest.id !== before.id) throw new DOMException("Token check cancelled or authorization changed; candidate not saved", "AbortError");
-			const value = {
-				id: crypto.randomUUID(),
-				token,
-				login: identity.login
-			};
+			if (signal?.aborted || expected !== void 0 && latest.id !== expected) throw changed();
+			const value = apply(latest);
+			value.id = crypto.randomUUID();
 			try {
 				await _GM.setValue(key, value);
 				const stored = await current();
-				if (signal.aborted) {
+				if (signal?.aborted) {
 					await _GM.setValue(key, {
-						...before,
+						...latest,
 						id: crypto.randomUUID()
 					});
-					throw new DOMException("Token save cancelled", "AbortError");
+					throw changed();
 				}
 				if (stored.id !== value.id) throw new CredentialError("storage", msg("Stored credential could not be confirmed. Check the userscript manager."));
+				return scopeOf(stored);
 			} catch (error) {
 				if (isAbortError(error) || error instanceof CredentialError) throw error;
 				throw new CredentialError("storage", msg("Could not confirm the credential write. Check the userscript manager storage before retrying."));
 			}
-			return scopeOf(value);
 		});
 	}
-	async function clearToken() {
-		await withAuthLock(async () => {
-			await _GM.setValue(key, {
-				id: crypto.randomUUID(),
-				token: null,
-				login: null
-			});
+	var databaseName = "opsgittrees";
+	var storeName = "blobs";
+	var opening;
+	function open() {
+		if (typeof indexedDB === "undefined") return Promise.resolve(null);
+		opening ||= new Promise((resolve) => {
+			let request;
+			try {
+				request = indexedDB.open(databaseName, 1);
+			} catch {
+				resolve(null);
+				return;
+			}
+			request.onupgradeneeded = () => {
+				if (!request.result.objectStoreNames.contains(storeName)) request.result.createObjectStore(storeName);
+			};
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => resolve(null);
+			request.onblocked = () => resolve(null);
 		});
+		return opening;
+	}
+	function transact(db, mode, operation) {
+		const { promise, resolve, reject } = Promise.withResolvers();
+		const transaction = db.transaction(storeName, mode);
+		const request = operation(transaction.objectStore(storeName));
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+		transaction.onabort = () => reject(transaction.error);
+		return promise;
+	}
+	async function readBlob(key) {
+		const db = await open();
+		if (!db) return await _GM.getValue(key, null) ?? null;
+		const stored = await transact(db, "readonly", (store) => store.get(key));
+		if (stored !== void 0) return stored;
+		const legacy = await _GM.getValue(key, null);
+		if (legacy === null || legacy === void 0) return null;
+		await transact(db, "readwrite", (store) => store.put(legacy, key));
+		await _GM.deleteValue(key);
+		return legacy;
+	}
+	async function writeBlob(key, value) {
+		const db = await open();
+		if (!db) {
+			await _GM.setValue(key, value);
+			return;
+		}
+		await transact(db, "readwrite", (store) => store.put(value, key));
+	}
+	async function deleteBlob(key) {
+		const db = await open();
+		if (db) await transact(db, "readwrite", (store) => store.delete(key));
+		await _GM.deleteValue(key);
+	}
+	async function listBlobKeys() {
+		const db = await open();
+		if (!db) return [];
+		return (await transact(db, "readonly", (store) => store.getAllKeys())).filter((key) => typeof key === "string");
 	}
 	var prefix = "ogt:data:v1:";
 	var cachePrefix = "ogt:cache:v2:";
@@ -698,6 +986,22 @@
 		const scope = key.startsWith("ogt:cache:v2:") ? cacheScopeForKey(key) : legacyScopeForKey(key, "tree") ?? legacyScopeForKey(key, "view");
 		return scope && scope !== "public" ? scope : null;
 	}
+	function isCacheKey(key) {
+		return key.startsWith(cachePrefix);
+	}
+	async function readRaw(key) {
+		return isCacheKey(key) ? readBlob(key) : _GM.getValue(key);
+	}
+	async function deleteRaw(key) {
+		if (isCacheKey(key)) {
+			await deleteBlob(key);
+			return;
+		}
+		await _GM.deleteValue(key);
+	}
+	async function storedKeys() {
+		return [...new Set([...await listBlobKeys(), ...await _GM.listValues()])];
+	}
 	async function allowed(context, scope) {
 		if (context.visibility === "public") return true;
 		const now = await readAuthScope();
@@ -705,7 +1009,7 @@
 	}
 	async function readCacheRecord(key, context, scope) {
 		if (!await allowed(context, scope)) return null;
-		const raw = await measureAsync("cache.block.get", 0, () => _GM.getValue(key));
+		const raw = await measureAsync("cache.block.get", 0, () => readRaw(key));
 		if (typeof raw === "string") countPerformance("cache.block.readChars", raw.length);
 		const record = measureSync("cache.block.validate", typeof raw === "string" ? raw.length : 0, () => parseCache(key, raw));
 		if (!record || record.scope !== cacheScope(context, scope) || record.private !== (context.visibility !== "public") || !await allowed(context, scope)) return null;
@@ -714,9 +1018,9 @@
 	async function deleteUnchanged(key, raw, scope) {
 		return withAuthLock(async () => {
 			if (!isAuthScopeCurrent(scope)) return false;
-			const current = await _GM.getValue(key);
+			const current = await readRaw(key);
 			if (!isAuthScopeCurrent(scope) || current !== raw) return false;
-			await _GM.deleteValue(key);
+			await deleteRaw(key);
 			return true;
 		});
 	}
@@ -734,26 +1038,26 @@
 		}
 	}
 	async function countDirectoryCache() {
-		const keys = await measureAsync("cache.directory_count.list", 0, () => _GM.listValues());
+		const keys = await measureAsync("cache.directory_count.list", 0, () => storedKeys());
 		let count = 0;
 		for (const key of keys) if (key.startsWith("ogt:cache:v2:") || legacyScopeForKey(key, "tree") !== null) count++;
 		return count;
 	}
 	async function clearDirectoryCache() {
 		await measureAsync("cache.directory_clear.locked", 0, () => withStorageLock(async () => {
-			const keys = await measureAsync("cache.directory_clear.list", 0, () => _GM.listValues());
-			for (const key of keys) if (key.startsWith("ogt:cache:v2:") || legacyScopeForKey(key, "tree") !== null) await _GM.deleteValue(key);
+			const keys = await measureAsync("cache.directory_clear.list", 0, () => storedKeys());
+			for (const key of keys) if (key.startsWith("ogt:cache:v2:") || legacyScopeForKey(key, "tree") !== null) await deleteRaw(key);
 		}));
 	}
 	async function purgePrivateData() {
 		await measureAsync("cache.private_cleanup.locked", 0, () => withStorageLock(async () => {
 			const scope = await readAuthScope();
-			const keys = await measureAsync("cache.private_cleanup.list", 0, () => _GM.listValues());
+			const keys = await measureAsync("cache.private_cleanup.list", 0, () => storedKeys());
 			for (const key of keys) {
 				if (!isAuthScopeCurrent(scope)) return;
 				const staleScope = stalePrivateScopeForKey(key);
 				if (staleScope === null || staleScope === scope.id) continue;
-				const raw = await measureAsync("cache.private_cleanup.get", 0, () => _GM.getValue(key));
+				const raw = await measureAsync("cache.private_cleanup.get", 0, () => readRaw(key));
 				if (!isAuthScopeCurrent(scope)) return;
 				await deleteUnchanged(key, raw, scope);
 			}
@@ -773,7 +1077,7 @@
 			if (!await allowed(context, scope)) throw new DOMException("Authorization changed", "AbortError");
 			const serialized = measureSync("cache.write.serialize", units, () => JSON.stringify(record));
 			if (record.schema === 2 && record.kind === "response") {
-				const raw = await measureAsync("cache.write.previous_get", 0, () => _GM.getValue(key));
+				const raw = await measureAsync("cache.write.previous_get", 0, () => readRaw(key));
 				const previous = measureSync("cache.write.previous_validate", typeof raw === "string" ? raw.length : 0, () => parseCache(key, raw));
 				if (!await allowed(context, scope)) throw new DOMException("Authorization changed", "AbortError");
 				if (record.response.truncated && (previous?.kind === "split" || previous?.kind === "response" && !previous.response.truncated)) {
@@ -781,7 +1085,7 @@
 					return;
 				}
 			}
-			await measureAsync("cache.write.set", serialized.length, () => _GM.setValue(key, serialized));
+			await measureAsync("cache.write.set", serialized.length, () => writeBlob(key, serialized));
 			await finishWrite(key, serialized, context, scope);
 		}));
 	}
@@ -1004,6 +1308,7 @@
 		}
 		function schedule() {
 			if (!current()) return;
+			if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
 			const quota = client.quota;
 			if (quota.resumeAt && Date.now() >= quota.resumeAt) {
 				quota.remaining = null;
@@ -1156,11 +1461,16 @@
 				}
 			}
 		}
+		const onVisibilityChange = () => {
+			if (document.visibilityState !== "hidden" && current()) schedule();
+		};
+		document.addEventListener("visibilitychange", onVisibilityChange);
 		signal.addEventListener("abort", () => {
 			clearTimeout(timer);
 			queue.length = 0;
 			missing.length = 0;
 			responses.clear();
+			document.removeEventListener("visibilitychange", onVisibilityChange);
 		}, { once: true });
 		queueMicrotask(() => {
 			if (current()) {
@@ -1870,7 +2180,7 @@
 			class: "lucide" + (className ? " " + className : "")
 		});
 	}
-	var credential_window_default = ":host{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;--bg:var(--overlay-bgColor,var(--bgColor-default,var(--color-canvas-default,#fff)));--input:var(--bgColor-default,var(--color-canvas-default,#fff));--fg:var(--fgColor-default,var(--color-fg-default,#1f2328));--muted:var(--fgColor-muted,var(--color-fg-muted,#59636e));--border:var(--borderColor-default,var(--color-border-default,#d1d9e0));--subtle:var(--bgColor-muted,var(--color-canvas-subtle,#f6f8fa));--accent:var(--fgColor-accent,var(--color-accent-fg,#0969da));--primary-bg:var(--button-primary-bgColor-rest,var(--color-btn-primary-bg,#1f883d));--primary-hover:var(--button-primary-bgColor-hover,var(--color-btn-primary-hover-bg,#1c8139));--primary-fg:var(--button-primary-fgColor-rest,var(--color-btn-primary-text,#fff));--primary-border:var(--button-primary-borderColor-rest,var(--color-btn-primary-border,#1f232826));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#f6f8fa));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#eff2f5));--error:var(--fgColor-danger,var(--color-danger-fg,#d1242f));--success:var(--fgColor-success,var(--color-success-fg,#1a7f37));--mono:\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;color:var(--fg);font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif}:host([data-theme=dark]){--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;--bg:var(--overlay-bgColor,var(--bgColor-default,var(--color-canvas-default,#0d1117)));--input:var(--bgColor-default,var(--color-canvas-default,#0d1117));--fg:var(--fgColor-default,var(--color-fg-default,#f0f6fc));--muted:var(--fgColor-muted,var(--color-fg-muted,#9198a1));--border:var(--borderColor-default,var(--color-border-default,#3d444d));--subtle:var(--bgColor-muted,var(--color-canvas-subtle,#151b23));--accent:var(--fgColor-accent,var(--color-accent-fg,#4493f8));--primary-bg:var(--button-primary-bgColor-rest,var(--color-btn-primary-bg,#238636));--primary-hover:var(--button-primary-bgColor-hover,var(--color-btn-primary-hover-bg,#29903b));--primary-border:var(--button-primary-borderColor-rest,var(--color-btn-primary-border,#ffffff1a));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#212830));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#262c36));--error:var(--fgColor-danger,var(--color-danger-fg,#f85149));--success:var(--fgColor-success,var(--color-success-fg,#3fb950))}*{box-sizing:border-box}[hidden]{display:none!important}dialog{border:1px solid var(--border);background:var(--bg);width:min(440px,100vw - 32px);max-width:none;max-height:calc(100dvh - 32px);color:var(--fg);font:inherit;box-shadow:var(--shadow-floating-large,var(--shadow-floating-small,0 12px 36px #0005));overscroll-behavior:contain;border-radius:2px;margin:auto;padding:0;overflow:auto}dialog::backdrop{background:var(--overlay-backdrop-bgColor,#0007)}main{padding:20px}header{justify-content:space-between;align-items:center;gap:12px;display:flex}button.close{width:26px;height:26px;color:var(--muted);background:0 0;border:0;place-items:center;margin:-4px -4px 0 0;padding:0;display:grid}h1{margin:0;font-size:16px;font-weight:600;line-height:1.4}.summary{color:var(--muted);overflow-wrap:anywhere;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 20px;font-size:12px;display:flex}.summary[data-authenticated=true] .stored{color:var(--success)}form>label{margin:0 0 7px;font-size:12px;font-weight:600;display:block}input,button{font:inherit;color:inherit}input[type=password],input[type=text]{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);width:100%;font:12px var(--mono);padding:8px 10px}.token-field{margin-bottom:12px;position:relative}.token-field input{padding-right:42px}button.reveal{width:28px;height:28px;color:var(--muted);background:0 0;border:0;place-items:center;padding:0;display:grid;position:absolute;top:50%;right:4px;transform:translateY(-50%)}button.reveal:hover{background:var(--subtle);color:var(--fg)}.close svg,.reveal svg{pointer-events:none;width:16px;height:16px}.privacy{color:var(--muted);margin:16px 0 0;font-size:11px}.actions{flex-wrap:wrap;gap:7px;display:flex}button{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);cursor:pointer;padding:6px 10px;font-size:12px}button:hover{background:var(--button-hover)}button.primary{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-fg);font-weight:500}button.primary:hover{background:var(--primary-hover)}button.danger{color:var(--error)}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,input:focus-visible,a:focus-visible{outline:1px solid var(--accent);outline-offset:2px}.result{background:var(--subtle);border-left:2px solid var(--border);overflow-wrap:anywhere;margin:16px 0 12px;padding:8px 10px;font-size:12px}.result[hidden]+.actions{margin-top:16px}.result[data-kind=error]{border-left-color:var(--error)}.result[data-kind=success]{border-left-color:var(--success)}.guide{border-top:1px solid var(--border);color:var(--muted);margin-top:18px;padding-top:14px;font-size:11px}h2{color:var(--fg);margin:0 0 6px;font-size:12px;font-weight:500}.guide p{margin:6px 0}.token-steps{margin:10px 0}.token-steps summary{color:var(--accent);cursor:pointer}.token-steps ol{margin:8px 0 0;padding-left:18px}.token-steps li+li{margin-top:6px}a{color:var(--accent);margin:7px 0;text-decoration:none;display:block}a:hover{text-decoration:underline}@media (max-width:420px){main{padding:16px}}";
+	var credential_window_default = ":host{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;--bg:var(--overlay-bgColor,var(--bgColor-default,var(--color-canvas-default,#fff)));--input:var(--bgColor-default,var(--color-canvas-default,#fff));--fg:var(--fgColor-default,var(--color-fg-default,#1f2328));--muted:var(--fgColor-muted,var(--color-fg-muted,#59636e));--border:var(--borderColor-default,var(--color-border-default,#d1d9e0));--subtle:var(--bgColor-muted,var(--color-canvas-subtle,#f6f8fa));--accent:var(--fgColor-accent,var(--color-accent-fg,#0969da));--primary-bg:var(--button-primary-bgColor-rest,var(--color-btn-primary-bg,#1f883d));--primary-hover:var(--button-primary-bgColor-hover,var(--color-btn-primary-hover-bg,#1c8139));--primary-fg:var(--button-primary-fgColor-rest,var(--color-btn-primary-text,#fff));--primary-border:var(--button-primary-borderColor-rest,var(--color-btn-primary-border,#1f232826));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#f6f8fa));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#eff2f5));--error:var(--fgColor-danger,var(--color-danger-fg,#d1242f));--success:var(--fgColor-success,var(--color-success-fg,#1a7f37));--mono:\"SFMono-Regular\",Consolas,\"Liberation Mono\",monospace;color:var(--fg);font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,Microsoft YaHei,sans-serif}:host([data-theme=dark]){--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;--bg:var(--overlay-bgColor,var(--bgColor-default,var(--color-canvas-default,#0d1117)));--input:var(--bgColor-default,var(--color-canvas-default,#0d1117));--fg:var(--fgColor-default,var(--color-fg-default,#f0f6fc));--muted:var(--fgColor-muted,var(--color-fg-muted,#9198a1));--border:var(--borderColor-default,var(--color-border-default,#3d444d));--subtle:var(--bgColor-muted,var(--color-canvas-subtle,#151b23));--accent:var(--fgColor-accent,var(--color-accent-fg,#4493f8));--primary-bg:var(--button-primary-bgColor-rest,var(--color-btn-primary-bg,#238636));--primary-hover:var(--button-primary-bgColor-hover,var(--color-btn-primary-hover-bg,#29903b));--primary-border:var(--button-primary-borderColor-rest,var(--color-btn-primary-border,#ffffff1a));--button-bg:var(--button-default-bgColor-rest,var(--control-bgColor-rest,#212830));--button-hover:var(--button-default-bgColor-hover,var(--control-bgColor-hover,#262c36));--error:var(--fgColor-danger,var(--color-danger-fg,#f85149));--success:var(--fgColor-success,var(--color-success-fg,#3fb950))}*{box-sizing:border-box}[hidden]{display:none!important}dialog{border:1px solid var(--border);background:var(--bg);width:min(440px,100vw - 32px);max-width:none;max-height:calc(100dvh - 32px);color:var(--fg);font:inherit;box-shadow:var(--shadow-floating-large,var(--shadow-floating-small,0 12px 36px #0005));overscroll-behavior:contain;border-radius:2px;margin:auto;padding:0;overflow:auto}dialog::backdrop{background:var(--overlay-backdrop-bgColor,#0007)}main{padding:20px}header{justify-content:space-between;align-items:center;gap:12px;display:flex}button.close{width:26px;height:26px;color:var(--muted);background:0 0;border:0;place-items:center;margin:-4px -4px 0 0;padding:0;display:grid}h1{margin:0;font-size:16px;font-weight:600;line-height:1.4}.summary{color:var(--muted);overflow-wrap:anywhere;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 20px;font-size:12px;display:flex}.summary[data-authenticated=true] .stored{color:var(--success)}.oauth,form{border-top:1px solid var(--border);margin-top:16px;padding-top:14px}.oauth h2{font-weight:600}.saved-account{color:var(--muted);overflow-wrap:anywhere;margin-left:8px;font-weight:400}.private-option{cursor:pointer;align-items:center;gap:6px;margin:8px 0 10px;font-size:12px;display:flex}.private-option input{accent-color:var(--accent);margin:0}.repo-warning{border-left:2px solid var(--fgColor-attention,#bf8700);margin:0 0 12px;padding-left:10px;font-size:12px}.device{background:var(--subtle);text-align:center;border-radius:6px;margin:10px 0;padding:12px;font-size:12px}.copy-code{flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 12px;max-width:100%;display:inline-flex}.copy-code code{font:600 20px var(--mono);letter-spacing:2px;-webkit-user-select:all;user-select:all}.device .copy-code span{color:var(--accent);font-weight:500}.device span,.oauth>a{font-size:11px}.device span{color:var(--muted)}form>label{margin:0 0 7px;font-size:12px;font-weight:600;display:block}input,button{font:inherit;color:inherit}input[type=password],input[type=text]{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--input);width:100%;font:12px var(--mono);padding:8px 10px}.token-field{margin-bottom:12px;position:relative}.token-field input{padding-right:42px}button.reveal{width:28px;height:28px;color:var(--muted);background:0 0;border:0;place-items:center;padding:0;display:grid;position:absolute;top:50%;right:4px;transform:translateY(-50%)}button.reveal:hover{background:var(--subtle);color:var(--fg)}.close svg,.reveal svg{pointer-events:none;width:16px;height:16px}.privacy{color:var(--muted);margin:16px 0 0;font-size:11px}.actions{flex-wrap:wrap;gap:7px;display:flex}button{border:1px solid var(--border);border-radius:var(--borderRadius-medium,6px);background:var(--button-bg);cursor:pointer;padding:6px 10px;font-size:12px}button:hover{background:var(--button-hover)}button.primary{background:var(--primary-bg);border-color:var(--primary-border);color:var(--primary-fg);font-weight:500}button.primary:hover{background:var(--primary-hover)}button.danger,button.disconnect{color:var(--error)}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,input:focus-visible,a:focus-visible{outline:1px solid var(--accent);outline-offset:2px}.result{background:var(--subtle);border-left:2px solid var(--border);overflow-wrap:anywhere;margin:16px 0 12px;padding:8px 10px;font-size:12px}.result[hidden]+.actions{margin-top:16px}.result[data-kind=error]{border-left-color:var(--error)}.result[data-kind=success]{border-left-color:var(--success)}.guide{border-top:1px solid var(--border);color:var(--muted);margin-top:18px;padding-top:14px;font-size:11px}h2{color:var(--fg);margin:0 0 6px;font-size:12px;font-weight:500}.guide p{margin:6px 0}.token-steps{margin:10px 0}.token-steps summary{color:var(--accent);cursor:pointer}.token-steps ol{margin:8px 0 0;padding-left:18px}.token-steps li+li{margin-top:6px}a{color:var(--accent);margin:7px 0;text-decoration:none;display:block}a:hover{text-decoration:underline}@media (max-width:420px){main{padding:16px}}";
 	function isolationRestriction() {
 		const info = _GM_info;
 		if (info.scriptHandler === "Tampermonkey" && info.sandboxMode === "dom") return null;
@@ -1890,27 +2200,12 @@
 	function createCredentialManager(notice, checkRepository) {
 		let dialog = null;
 		let dispose = null;
-		let cancel = null;
-		let result = null;
-		async function clear() {
-			cancel?.();
-			try {
-				await clearToken();
-				const message = msg("Local Token cleared. Private cache is invalidated. Revoke the Token separately on GitHub if needed.");
-				result?.(message, "success");
-				notice(message);
-			} catch (error) {
-				const message = failure(error);
-				result?.(message, "error");
-				notice(message);
-			}
-		}
 		function close() {
 			dispose?.();
 		}
 		function open() {
 			if (dialog?.isConnected) {
-				dialog.querySelector("input")?.focus();
+				dialog.focus();
 				return;
 			}
 			dispose?.();
@@ -1952,9 +2247,57 @@
 			const summary = node("div", "", "summary");
 			const stored = node("span", "", "stored"), account = node("span");
 			summary.append(stored, account);
+			const oauth = node("section", "", "oauth");
+			const oauthTitle = node("h2", "GitHub OAuth"), oauthAccount = node("span", "", "saved-account");
+			oauthTitle.append(oauthAccount);
+			const signIn = button(msg("Sign in with GitHub"));
+			signIn.className = "primary sign-in";
+			const useOAuth = button(msg("Use OAuth"));
+			useOAuth.className = "use-oauth";
+			const disconnect = button(msg("Disconnect OAuth"));
+			disconnect.className = "disconnect";
+			const privateRepos = node("input");
+			privateRepos.type = "checkbox";
+			privateRepos.id = "private-repos";
+			const privateLabel = node("label", "", "private-option");
+			privateLabel.append(privateRepos, node("span", msg("Access private repositories")));
+			const warning = node("p", msg("The repo permission includes write access wherever you have it. For read-only access, use a fine-grained PAT."), "repo-warning");
+			warning.hidden = true;
+			warning.id = "repo-warning";
+			privateRepos.setAttribute("aria-describedby", warning.id);
+			privateRepos.addEventListener("change", () => {
+				warning.hidden = !privateRepos.checked;
+			});
+			const oauthActions = node("div", "", "actions");
+			oauthActions.append(signIn, useOAuth, disconnect);
+			const device = node("div", "", "device");
+			device.hidden = true;
+			const copy = button("");
+			copy.className = "copy-code";
+			const code = node("code"), copyLabel = node("span");
+			copyLabel.setAttribute("aria-live", "polite");
+			const copyHint = node("span", msg("Copy code")), copied = node("span", msg("Copied")), copyFailed = node("span", msg("Copy failed. Copy manually."));
+			copy.append(code, copyLabel);
+			const verify = node("a", msg("Enter code on github.com/login/device ↗"));
+			verify.href = verificationUrl;
+			verify.target = "_blank";
+			verify.rel = "noopener noreferrer";
+			device.append(copy, verify, node("span", msg("Only enter a code you requested here. Never share it.")));
+			function hideCode() {
+				device.hidden = true;
+				copy.onclick = null;
+				code.textContent = "";
+			}
+			const grants = node("a", msg("Review or revoke OAuth access ↗"));
+			grants.href = "https://github.com/settings/connections/applications/" + clientId;
+			grants.target = "_blank";
+			grants.rel = "noopener noreferrer";
+			oauth.append(oauthTitle, privateLabel, warning, oauthActions, device, grants);
 			const form = node("form");
-			const label = node("label", "Token");
+			const label = node("label");
 			label.htmlFor = "token";
+			const patAccount = node("span", "", "saved-account");
+			label.append(node("span", msg("Personal access token (PAT)")), patAccount);
 			const input = node("input");
 			input.id = "token";
 			input.type = "password";
@@ -1981,20 +2324,23 @@
 			const save = button(msg("Verify & save"));
 			save.type = "submit";
 			save.className = "primary";
-			const stop = button(msg("Cancel check"));
+			const stop = button(msg("Cancel"));
 			stop.hidden = true;
+			const usePat = button(msg("Use PAT"));
+			usePat.className = "use-pat";
+			const remove = button(msg("Clear PAT"));
+			remove.className = "danger";
 			const actions = node("div", "", "actions");
-			actions.append(save, stop);
+			actions.append(save, usePat, remove);
 			form.append(label, field, actions);
 			let lastResult = "";
 			const status = node("p", "", "result");
 			status.hidden = true;
 			status.setAttribute("role", "status");
 			status.setAttribute("aria-live", "polite");
-			const check = button(msg("Check saved Token")), repository = button(msg("Check current repository")), remove = button(msg("Clear local Token"));
-			remove.className = "danger";
+			const check = button(msg("Check identity")), repository = button(msg("Check current repository"));
 			const secondary = node("div", "", "actions");
-			secondary.append(check, repository, remove);
+			secondary.append(check, repository, stop);
 			const guide = node("section", "", "guide");
 			const create = node("a", msg("Create a fine-grained Token ↗"));
 			create.href = "https://github.com/settings/personal-access-tokens/new";
@@ -2017,13 +2363,13 @@
 			]) instructions.append(node("li", msg(text)));
 			steps.append(stepTitle, instructions);
 			guide.append(steps);
-			const privacy = node("p", msg("This page can read the Token. Clearing locally does not revoke it on GitHub."), "privacy");
-			main.append(header, summary, form, status, secondary, guide, privacy);
+			const privacy = node("p", msg("Page scripts can read the PAT field. Clearing local credentials does not revoke them on GitHub."), "privacy");
+			main.append(header, summary, secondary, status, oauth, form, privacy, guide);
 			modal.append(main);
 			shadow.append(node("style", credential_window_default), modal);
 			doc.body.append(host);
 			const stopTheme = observeTheme((dark) => host.setAttribute("data-theme", dark ? "dark" : "light"));
-			let scope = null, operation = null, clearing = false, disposed = false, edited = false;
+			let scope = null, operation = null, updating = false, disposed = false, edited = false;
 			const live = () => !disposed && dialog === modal && host.isConnected;
 			const report = (message, kind = "info") => {
 				if (live()) {
@@ -2033,21 +2379,23 @@
 					status.dataset.kind = kind;
 				}
 			};
-			result = report;
 			function controls() {
-				const busy = !!operation || clearing;
-				input.disabled = busy;
-				save.disabled = busy;
+				const busy = !!operation || updating;
+				input.disabled = save.disabled = repository.disabled = signIn.disabled = privateRepos.disabled = busy;
+				usePat.disabled = useOAuth.disabled = remove.disabled = disconnect.disabled = busy;
 				stop.hidden = !operation;
 				check.disabled = busy || !scope?.authenticated;
-				repository.disabled = busy;
-				remove.disabled = clearing || !scope?.authenticated && !operation;
+				usePat.hidden = !scope?.patLogin || scope.method === "pat";
+				useOAuth.hidden = !scope?.oauthLogin || scope.method === "oauth";
+				remove.hidden = !scope?.patLogin;
+				disconnect.hidden = !scope?.oauthLogin;
 			}
 			function renderSummary() {
-				stored.textContent = t$4(scope?.authenticated ? "Token saved" : "Not configured");
+				stored.textContent = scope?.method ? t$4("Active: {method}", { method: scope.method === "oauth" ? "OAuth" : "PAT" }) : t$4(scope?.patLogin || scope?.oauthLogin ? "Anonymous · saved credentials inactive" : "Not configured");
 				account.textContent = scope?.authenticated ? "@" + scope.login : "";
 				summary.dataset.authenticated = String(!!scope?.authenticated);
-				summary.title = t$4(scope?.authenticated ? "Token · public and private repositories" : "Anonymous");
+				patAccount.textContent = scope?.patLogin ? "@" + scope.patLogin : "";
+				oauthAccount.textContent = scope?.oauthLogin ? "@" + scope.oauthLogin + " · " + t$4(scope.privateRepos ? "repo (read/write)" : "Public only") : "";
 			}
 			const stopLanguage = observeLanguage(() => {
 				translations.refresh();
@@ -2059,7 +2407,7 @@
 			async function refresh() {
 				try {
 					const next = await readAuthScope();
-					const token = next.authenticated ? await readSavedToken(next) : null;
+					const token = next.patLogin && !edited ? await readSavedToken(next) : null;
 					if (!live() || !isAuthScopeCurrent(next)) return;
 					scope = next;
 					if (!edited) input.value = token || "";
@@ -2069,15 +2417,39 @@
 					if (!isAbortError(error)) report(failure(error), "error");
 				}
 			}
-			cancel = () => {
-				operation?.abort();
-				input.value = "";
-				edited = false;
-				setRevealed(false);
-			};
-			const stopObserve = observeAuthScope(() => {
-				input.value = "";
-				edited = false;
+			async function change(method, clear) {
+				if (!scope || updating || operation) return;
+				updating = true;
+				controls();
+				try {
+					let message;
+					if (clear) {
+						await clearToken(method, scope);
+						message = msg("Local {method} removed. Revoke it separately on GitHub.", { method: method === "pat" ? "PAT" : "OAuth" });
+					} else {
+						const next = await selectCredential(method, scope);
+						message = msg("API requests now use {method} · @{login}.", {
+							method: method === "pat" ? "PAT" : "OAuth",
+							login: next.login || ""
+						});
+					}
+					if (live()) {
+						report(message, "success");
+						notice(message);
+					}
+				} catch (error) {
+					if (live()) report(failure(error), "error");
+				} finally {
+					updating = false;
+					if (live()) {
+						await refresh();
+						controls();
+					}
+				}
+			}
+			const stopObserve = observeAuthScope((next) => {
+				if (scope?.patLogin && !next.patLogin) edited = false;
+				if (!edited) input.value = "";
 				setRevealed(false);
 				refresh();
 			});
@@ -2087,12 +2459,11 @@
 				operation?.abort();
 				input.value = "";
 				stopObserve();
+				hideCode();
 				stopTheme();
 				stopLanguage();
 				modal.close();
 				host.remove();
-				result = null;
-				cancel = null;
 				dispose = null;
 				dialog = null;
 			};
@@ -2113,24 +2484,64 @@
 			});
 			reveal.addEventListener("click", () => setRevealed(input.type === "password"));
 			stop.addEventListener("click", () => {
-				cancel?.();
-				report(msg("Cancelling the check…"));
+				operation?.abort();
+				hideCode();
+				report(msg("Cancelling…"));
 			});
 			done.addEventListener("click", close);
-			remove.addEventListener("click", () => {
-				clearing = true;
+			remove.addEventListener("click", () => void change("pat", true));
+			disconnect.addEventListener("click", () => void change("oauth", true));
+			usePat.addEventListener("click", () => void change("pat", false));
+			useOAuth.addEventListener("click", () => void change("oauth", false));
+			signIn.addEventListener("click", async () => {
+				if (operation || updating) return;
+				const controller = new AbortController();
+				operation = controller;
+				setRevealed(false);
 				controls();
-				clear().finally(() => {
-					clearing = false;
+				report(msg("Requesting a code from GitHub…"));
+				try {
+					const next = await signInWithGitHub(privateRepos.checked, (shortCode, deadline) => {
+						if (!live() || controller.signal.aborted) return;
+						code.textContent = shortCode;
+						copyLabel.replaceChildren(copyHint);
+						device.hidden = false;
+						copy.onclick = async () => {
+							let result;
+							try {
+								await navigator.clipboard.writeText(shortCode);
+								result = copied;
+							} catch {
+								result = copyFailed;
+							}
+							if (live() && operation === controller && !controller.signal.aborted) copyLabel.replaceChildren(result);
+						};
+						report(msg("Waiting for approval on GitHub. Code expires at {time}.", { time: new Date(deadline) }));
+						copy.focus();
+					}, controller.signal);
+					if (!live() || controller.signal.aborted || !isAuthScopeCurrent(next)) return;
+					privateRepos.checked = false;
+					warning.hidden = true;
+					const message = msg("API requests now use {method} · @{login}.", {
+						method: "OAuth",
+						login: next.login || ""
+					});
+					report(message, "success");
+					notice(message);
+				} catch (error) {
+					if (live()) report(failure(error), "error");
+				} finally {
+					operation = null;
+					hideCode();
 					if (live()) {
 						controls();
 						refresh();
 					}
-				});
+				}
 			});
 			form.addEventListener("submit", (event) => {
 				event.preventDefault();
-				if (operation || clearing) return;
+				if (operation || updating) return;
 				const candidate = input.value;
 				input.value = "";
 				edited = false;
@@ -2152,7 +2563,7 @@
 				});
 			});
 			check.addEventListener("click", () => {
-				if (operation || clearing || !scope?.authenticated) return;
+				if (operation || updating || !scope?.authenticated) return;
 				const checked = scope, controller = new AbortController();
 				operation = controller;
 				controls();
@@ -2165,7 +2576,7 @@
 				});
 			});
 			repository.addEventListener("click", () => {
-				if (operation || clearing) return;
+				if (operation || updating) return;
 				const controller = new AbortController();
 				operation = controller;
 				controls();
@@ -2180,7 +2591,7 @@
 			controls();
 			refresh();
 			modal.showModal();
-			input.focus();
+			signIn.focus();
 		}
 		return {
 			open,
@@ -2200,56 +2611,6 @@
 			}
 		}
 	};
-	var databaseName = "opsgittrees";
-	var storeName = "blobs";
-	var opening;
-	function open() {
-		if (typeof indexedDB === "undefined") return Promise.resolve(null);
-		opening ||= new Promise((resolve) => {
-			let request;
-			try {
-				request = indexedDB.open(databaseName, 1);
-			} catch {
-				resolve(null);
-				return;
-			}
-			request.onupgradeneeded = () => {
-				if (!request.result.objectStoreNames.contains(storeName)) request.result.createObjectStore(storeName);
-			};
-			request.onsuccess = () => resolve(request.result);
-			request.onerror = () => resolve(null);
-			request.onblocked = () => resolve(null);
-		});
-		return opening;
-	}
-	function transact(db, mode, operation) {
-		const { promise, resolve, reject } = Promise.withResolvers();
-		const transaction = db.transaction(storeName, mode);
-		const request = operation(transaction.objectStore(storeName));
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-		transaction.onabort = () => reject(transaction.error);
-		return promise;
-	}
-	async function readBlob(key) {
-		const db = await open();
-		if (!db) return await _GM.getValue(key, null) ?? null;
-		const stored = await transact(db, "readonly", (store) => store.get(key));
-		if (stored !== void 0) return stored;
-		const legacy = await _GM.getValue(key, null);
-		if (legacy === null || legacy === void 0) return null;
-		await transact(db, "readwrite", (store) => store.put(legacy, key));
-		await _GM.deleteValue(key);
-		return legacy;
-	}
-	async function writeBlob(key, value) {
-		const db = await open();
-		if (!db) {
-			await _GM.setValue(key, value);
-			return;
-		}
-		await transact(db, "readwrite", (store) => store.put(value, key));
-	}
 	var themes = {};
 	var pendingThemes = new Map();
 	var templates = {
@@ -3534,8 +3895,8 @@
 		translations.bind(treeMessage, msg("Directory loading status"), "aria-label");
 		const messageTitle = element("strong", "tree-message-title"), messageReason = element("p", "tree-message-reason");
 		const retryTime = element("p", "tree-retry-time");
-		const authHint = text("p", "tree-auth-hint", "No Token configured: requests use the anonymous API quota. GitHub sign-in does not authorize the script. Wait or configure a read-only Token.");
-		const messageToken = action("Manage Token…", "Configure a read-only Token", "message-token");
+		const authHint = text("p", "tree-auth-hint", "Using anonymous quota. Wait, sign in with GitHub or configure a PAT.");
+		const messageToken = action("Sign in or configure a PAT", "Sign in or configure a PAT", "message-token");
 		const messageActions = element("div", "tree-message-actions");
 		messageActions.append(resume, messageToken);
 		treeMessage.append(messageTitle, messageReason, retryTime, authHint, messageActions);
@@ -3685,7 +4046,10 @@
 			authenticated: false
 		};
 		function renderAuth() {
-			identity.textContent = auth.authenticated ? t$4("Token saved · @{login}", { login: auth.login || "" }) : t$4("No Token configured.");
+			identity.textContent = auth.authenticated ? t$4("{method} · @{login}", {
+				method: auth.method === "oauth" ? "OAuth" : "PAT",
+				login: auth.login || ""
+			}) : t$4(auth.patLogin || auth.oauthLogin ? "Anonymous · saved credentials inactive" : "No Token configured.");
 		}
 		function renderStatus() {
 			const index = model.index;
@@ -4384,7 +4748,7 @@
 					visibility: "public"
 				} : await verification;
 				if (!live(ticket)) return;
-				if (metadata.visibility !== "public" && !scope.authenticated) throw new ApiError("auth", msg("Configure a fine-grained read-only PAT in Settings → API authentication to read this repository."));
+				if (metadata.visibility !== "public" && !scope.authenticated) throw new ApiError("auth", msg("Sign in with private repository access or configure a read-only PAT in Settings → GitHub API authentication."));
 				if (page.kind === "empty") {
 					handle.setContext(page);
 					handle.setIndex({

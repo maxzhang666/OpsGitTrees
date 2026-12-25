@@ -49,3 +49,16 @@ export async function writeBlob(key: string, value: unknown): Promise<void> {
   if (!db) { await GM.setValue(key, value); return; }
   await transact(db, 'readwrite', store => store.put(value, key));
 }
+
+export async function deleteBlob(key: string): Promise<void> {
+  const db = await open();
+  if (db) await transact(db, 'readwrite', store => store.delete(key));
+  await GM.deleteValue(key);
+}
+
+export async function listBlobKeys(): Promise<string[]> {
+  const db = await open();
+  if (!db) return [];
+  const keys = await transact<IDBValidKey[]>(db, 'readonly', store => store.getAllKeys());
+  return keys.filter((key): key is string => typeof key === 'string');
+}
