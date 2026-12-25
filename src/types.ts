@@ -14,7 +14,16 @@ export type PageState = { kind: 'code'; context: PageContext; publicRepoId?: num
 export interface RepositoryMetadata { owner: string; repo: string; repoId: number; visibility: 'public' | 'private' | 'internal' }
 export interface RepoContext extends PageContext, RepositoryMetadata { rootTreeSha: string }
 export type CommitContext = Omit<RepoContext, 'rootTreeSha'>;
-export interface AuthScope { id: string; login: string | null; authenticated: boolean }
+export type AuthMethod = 'pat' | 'oauth';
+export interface AuthScope {
+  id: string;
+  login: string | null;
+  authenticated: boolean;
+  method?: AuthMethod;
+  patLogin?: string;
+  oauthLogin?: string;
+  privateRepos?: boolean;
+}
 export interface TreeEntry { path: string; name: string; sha: string; mode: string; type: 'tree' | 'blob' | 'commit' }
 export type LoadState = 'loading' | 'partial' | 'complete' | 'paused' | 'failed' | 'empty';
 export interface IndexView {

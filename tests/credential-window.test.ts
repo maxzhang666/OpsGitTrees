@@ -135,3 +135,80 @@ it('live translation preserves a Token draft and translates a previous identity 
   expect(root().querySelector('.result')?.textContent).toContain('identity stage');
   expect(input.value).toBe('replacement-draft'); expect(requests).toHaveLength(requestCount);
 });
+
+it('copies only the user code, keeps the expiry notice, and leaves the code selectable if clipboard access fails', async () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Not allowed'));
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  vi.useFakeTimers();
+  try {
+    setLanguage('en');
+    setHttpHandler(async () => ({ body: { device_code: 'never-copy', user_code: 'WXYZ-1234', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 } }));
+    manager = createCredentialManager(() => {}, checkRepository); manager.open();
+    root().querySelector<HTMLButtonElement>('.sign-in')!.click(); await vi.advanceTimersByTimeAsync(0);
+    const code = root().querySelector('code')!, copy = code.closest('button')!;
+    expect(writeText).not.toHaveBeenCalled();
+    code.click(); await vi.advanceTimersByTimeAsync(0);
+    expect(writeText.mock.calls).toEqual([['WXYZ-1234']]);
+    expect(copy.textContent).toContain('Copied');
+    setLanguage('zh-CN'); expect(copy.textContent).toContain('已复制');
+    copy.click(); await vi.advanceTimersByTimeAsync(0);
+    expect(copy.textContent).toContain('手动复制');
+    expect(code.textContent).toBe('WXYZ-1234');
+    expect(root().querySelector('.result')?.textContent).toContain('过期');
+    manager.close(); copy.click();
+    expect(writeText).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    if (original) Object.defineProperty(navigator, 'clipboard', original);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
+it('signs in using the displayed code without exposing OAuth secrets and switches back to the retained PAT only on request', async () => {
+  vi.useFakeTimers();
+  try {
+    setLanguage('en');
+    setHttpHandler(async ({ url }) => {
+      if (url.endsWith('/device/code')) return { body: { device_code: 'device-private', user_code: 'ABCD-EFGH', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 } };
+      if (url.endsWith('/access_token')) return { body: { access_token: 'oauth-private', refresh_token: 'refresh-private', token_type: 'bearer', scope: 'repo', expires_in: 28800, refresh_token_expires_in: 15897600 } };
+      return { body: { id: 1, login: 'octo' } };
+    });
+    await configureToken('manual-pat');
+    manager = createCredentialManager(() => {}, checkRepository); manager.open();
+    await vi.advanceTimersByTimeAsync(0);
+    const optIn = root().querySelector<HTMLInputElement>('#private-repos')!;
+    expect(optIn.checked).toBe(false); optIn.click();
+    expect(root().querySelector<HTMLElement>('.repo-warning')!.hidden).toBe(false);
+    root().querySelector<HTMLButtonElement>('.sign-in')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root().querySelector('code')?.textContent).toBe('ABCD-EFGH');
+    expect(root().querySelector<HTMLAnchorElement>('.device a')?.href).toBe('https://github.com/login/device');
+    expect(root().innerHTML).not.toContain('device-private');
+    setLanguage('zh-CN');
+    expect(root().querySelector('.repo-warning')?.textContent).toContain('写');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await readAuthScope()).method).toBe('oauth');
+    expect(root().querySelector('code')?.textContent).toBe('');
+    expect(root().querySelector<HTMLInputElement>('#token')!.value).toBe('manual-pat');
+    manager.close(); manager.open(); await vi.advanceTimersByTimeAsync(0);
+    expect(root().querySelector('.summary')?.textContent).toContain('OAuth');
+    expect(root().innerHTML).not.toMatch(/oauth-private|refresh-private|manual-pat/);
+    const input = root().querySelector<HTMLInputElement>('#token')!;
+    expect(input.value).toBe('manual-pat'); expect(input.type).toBe('password');
+    root().querySelector<HTMLButtonElement>('.use-pat')!.click(); await vi.advanceTimersByTimeAsync(0);
+    expect((await readAuthScope()).method).toBe('pat');
+    expect(input.value).toBe('manual-pat');
+    root().querySelector<HTMLButtonElement>('.use-oauth')!.click(); await vi.advanceTimersByTimeAsync(0);
+    expect((await readAuthScope()).method).toBe('oauth');
+    expect(input.value).toBe('manual-pat');
+    input.value = 'replacement-draft'; input.dispatchEvent(new Event('input'));
+    root().querySelector<HTMLButtonElement>('.disconnect')!.click(); await vi.advanceTimersByTimeAsync(0);
+    expect(await readAuthScope()).toMatchObject({ authenticated: false, patLogin: 'octo' });
+    expect(input.value).toBe('replacement-draft');
+    manager.close(); manager.open(); await vi.advanceTimersByTimeAsync(0);
+    expect(root().querySelector<HTMLInputElement>('#token')!.value).toBe('manual-pat');
+    root().querySelector<HTMLButtonElement>('button.danger')!.click(); await vi.advanceTimersByTimeAsync(0);
+    expect(root().querySelector<HTMLInputElement>('#token')!.value).toBe('');
+  } finally { vi.useRealTimers(); }
+});

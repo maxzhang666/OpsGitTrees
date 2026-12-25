@@ -35,8 +35,9 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 | `src/types.ts` | 下列共享数据契约，不包含可传给 UI 的 Token |
 | `src/page.ts` | 集中读取 GitHub 上下文、观察站内导航／主题、生成文件 URL、可撤销占位 |
 | `src/github.ts` | 固定只读 REST 接口、响应解析、取消和错误／限流分类 |
-| `src/credentials.ts` | 身份检查、凭据写入／读回、按授权代号读取回显值、取消和授权代号变更 |
-| `src/credential-window.ts` | 页内 Token 模态弹窗、回显／眼睛显隐、关闭取消、上下文限制和结果；回填的 Token 与页面共享 DOM |
+| `src/oauth.ts` | 直连 GitHub 完成设备授权、限速轮询和续期 |
+| `src/credentials.ts` | 分别保留 PAT 与 OAuth，验证身份、选择当前凭据、协调续期与跨标签页切换 |
+| `src/credential-window.ts` | 页内登录、短码复制、切换／清除、取消和连接检查；仅回填已保存的 PAT，不回填 OAuth 令牌 |
 | `src/credential-window.css` | 弹窗、遮罩、表单和结果样式，跟随 GitHub 明暗主题 |
 | `src/preload.ts` | 主动加载、截断补齐、优先级、请求合并、完整性判定 |
 | `src/tree-index.ts` | 路径索引、父子关系、增量合并、排序和统一清空；可写集合仅在类内维护 |
@@ -112,7 +113,7 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 
 ### 请求控制
 
-- 请求模块只提供 [授权表](authentication.md#最小-api-权限) 中的 GET 接口；固定 `api.github.com`、`Accept: application/vnd.github+json`、`X-GitHub-Api-Version: 2026-03-10`。不把 URL 返回字段直接当作任意请求目标。
+- 仓库请求只使用 [授权表](authentication.md#最小-api-权限) 中的 GET 接口；固定 `api.github.com`、`Accept: application/vnd.github+json`、`X-GitHub-Api-Version: 2026-03-10`。设备授权与续期只向 GitHub 官方两个固定登录地址 POST，不使用服务端返回的任意 URL。
 - 最多两个工作槽；每槽包含缓存读取、Tree HTTP 和响应发布等待，并非两个始终饱和的网络槽。每批最多 40 个新 Tree HTTP、最多 2 个活动槽；可见目录和当前路径只提高优先级，不绕过限制。
 - 批次完成且平台额度允许时，让出事件循环后自动启动下一批，直到补齐；40 是调度批大小，不是需要用户点击继续的总请求上限。自动续批任务可随上下文变化取消，批次边界不切换为 paused。
 - `X-RateLimit-Remaining <= 5` 时预防性暂停；遇到实际限流按 `Retry-After`／reset 时间禁用提前继续。网络失败和授权失败不自动循环重试。

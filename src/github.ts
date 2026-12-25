@@ -23,13 +23,17 @@ export function parseTreeResponse(value: unknown, expectedSha: string): TreeResp
   return { sha: data.sha, truncated: data.truncated, tree };
 }
 
-export function createGitHubClient(token: string | null): GitHubClient {
+export function createGitHubClient(token: string | null | (() => Promise<string>)): GitHubClient {
   const quota: GitHubClient['quota'] = { remaining: null, resumeAt: null, blockedUntil: null };
   async function request(path: string, signal: AbortSignal): Promise<Record<string, unknown>> {
     if (signal.aborted) throw abortError();
     if (quota.blockedUntil && quota.blockedUntil > Date.now()) throw new ApiError('rate', msg('GitHub rate limit remains active. Resume after {time}.', { time: new Date(quota.blockedUntil) }), quota.blockedUntil);
     const headers: Record<string, string> = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' };
-    if (token) headers.Authorization = 'Bearer ' + token;
+    if (token) {
+      const access = typeof token === 'function' ? await token() : token;
+      if (signal.aborted) throw abortError();
+      headers.Authorization = 'Bearer ' + access;
+    }
     const pending = GM.xmlHttpRequest({ method: 'GET', url: 'https://api.github.com' + path, headers, responseType: 'json', anonymous: true, redirect: 'error', timeout: 30000 });
     const abort = () => pending.abort();
     signal.addEventListener('abort', abort, { once: true });
@@ -52,7 +56,7 @@ export function createGitHubClient(token: string | null): GitHubClient {
         if (quota.remaining === 0 && (!quota.resumeAt || quota.resumeAt <= now)) quota.resumeAt = quota.blockedUntil;
         throw new ApiError('rate', msg('GitHub rate limit reached. Resume after {time}.', { time: new Date(quota.blockedUntil) }), quota.blockedUntil);
       }
-      if (response.status === 401) throw new ApiError('auth', msg('GitHub rejected the Token (HTTP 401): invalid, expired or revoked. Replace or clear it in the Token configuration dialog.'));
+      if (response.status === 401) throw new ApiError('auth', typeof token === 'function' ? msg('GitHub rejected OAuth access (HTTP 401). Sign in again.') : msg('GitHub rejected the Token (HTTP 401): invalid, expired or revoked. Replace or clear it in the Token configuration dialog.'));
       if (response.status === 403) throw new ApiError('forbidden', msg(values.has('x-github-sso') ? 'Organization SSO authorization is required.' : 'GitHub denied access. Check repository scope, organization approval and read-only permissions.'));
       if (response.status === 404) throw new ApiError('not-found', msg('Repository or object not found, or the current credential has no access.'));
       if (response.status === 409) throw new ApiError('conflict', msg('GitHub reported a repository conflict; this response alone does not prove it is empty.'));

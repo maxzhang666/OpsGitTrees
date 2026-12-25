@@ -1,9 +1,10 @@
 import { GM_info } from '$';
-import { clearToken, configureToken, CredentialError, getGitHubClient, isAbortError, isAuthScopeCurrent, observeAuthScope, readAuthScope, readSavedToken } from './credentials';
+import { clearToken, configureToken, CredentialError, getGitHubClient, isAbortError, isAuthScopeCurrent, observeAuthScope, readAuthScope, readSavedToken, selectCredential, signInWithGitHub } from './credentials';
+import { clientId, verificationUrl } from './oauth';
 import { ApiError } from './github';
 import { observeTheme } from './page';
 import { createTranslations, getLanguage, msg, observeLanguage, renderText, t, type Text } from './i18n';
-import type { AuthScope } from './types';
+import type { AuthMethod, AuthScope } from './types';
 import { svgIcon } from './icons';
 import css from './credential-window.css?inline';
 
@@ -25,19 +26,9 @@ function failure(error: unknown): Text {
 export function createCredentialManager(notice: (message: Text) => void, checkRepository: (signal: AbortSignal) => Promise<Text>): { open(): void; close(): void } {
   let dialog: HTMLDialogElement | null = null;
   let dispose: (() => void) | null = null;
-  let cancel: (() => void) | null = null;
-  let result: ((message: Text, kind?: string) => void) | null = null;
-  async function clear(): Promise<void> {
-    cancel?.();
-    try {
-      await clearToken();
-      const message = msg('Local Token cleared. Private cache is invalidated. Revoke the Token separately on GitHub if needed.');
-      result?.(message, 'success'); notice(message);
-    } catch (error) { const message = failure(error); result?.(message, 'error'); notice(message); }
-  }
   function close(): void { dispose?.(); }
   function open(): void {
-    if (dialog?.isConnected) { dialog.querySelector('input')?.focus(); return; }
+    if (dialog?.isConnected) { dialog.focus(); return; }
     dispose?.();
     const restriction = isolationRestriction();
     if (restriction) { notice(restriction); return; }
@@ -58,8 +49,30 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
     const summary = node('div', '', 'summary');
     const stored = node('span', '', 'stored'), account = node('span');
     summary.append(stored, account);
+    const oauth = node('section', '', 'oauth');
+    const oauthTitle = node('h2', 'GitHub OAuth'), oauthAccount = node('span', '', 'saved-account'); oauthTitle.append(oauthAccount);
+    const signIn = button(msg('Sign in with GitHub')); signIn.className = 'primary sign-in';
+    const useOAuth = button(msg('Use OAuth')); useOAuth.className = 'use-oauth';
+    const disconnect = button(msg('Disconnect OAuth')); disconnect.className = 'disconnect';
+    const privateRepos = node('input'); privateRepos.type = 'checkbox'; privateRepos.id = 'private-repos';
+    const privateLabel = node('label', '', 'private-option'); privateLabel.append(privateRepos, node('span', msg('Access private repositories')));
+    const warning = node('p', msg('The repo permission includes write access wherever you have it. For read-only access, use a fine-grained PAT.'), 'repo-warning'); warning.hidden = true;
+    warning.id = 'repo-warning'; privateRepos.setAttribute('aria-describedby', warning.id);
+    privateRepos.addEventListener('change', () => { warning.hidden = !privateRepos.checked; });
+    const oauthActions = node('div', '', 'actions'); oauthActions.append(signIn, useOAuth, disconnect);
+    const device = node('div', '', 'device'); device.hidden = true;
+    const copy = button(''); copy.className = 'copy-code';
+    const code = node('code'), copyLabel = node('span'); copyLabel.setAttribute('aria-live', 'polite');
+    const copyHint = node('span', msg('Copy code')), copied = node('span', msg('Copied')), copyFailed = node('span', msg('Copy failed. Copy manually.'));
+    copy.append(code, copyLabel);
+    const verify = node('a', msg('Enter code on github.com/login/device ↗')); verify.href = verificationUrl; verify.target = '_blank'; verify.rel = 'noopener noreferrer';
+    device.append(copy, verify, node('span', msg('Only enter a code you requested here. Never share it.')));
+    function hideCode() { device.hidden = true; copy.onclick = null; code.textContent = ''; }
+    const grants = node('a', msg('Review or revoke OAuth access ↗')); grants.href = 'https://github.com/settings/connections/applications/' + clientId; grants.target = '_blank'; grants.rel = 'noopener noreferrer';
+    oauth.append(oauthTitle, privateLabel, warning, oauthActions, device, grants);
     const form = node('form');
-    const label = node('label', 'Token'); label.htmlFor = 'token';
+    const label = node('label'); label.htmlFor = 'token';
+    const patAccount = node('span', '', 'saved-account'); label.append(node('span', msg('Personal access token (PAT)')), patAccount);
     const input = node('input'); input.id = 'token'; input.type = 'password'; input.required = true; input.autocomplete = 'off'; input.spellcheck = false; input.autocapitalize = 'none';
     const field = node('div', '', 'token-field');
     const reveal = button(''); reveal.className = 'reveal';
@@ -72,13 +85,15 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
     }
     setRevealed(false);
     const save = button(msg('Verify & save')); save.type = 'submit'; save.className = 'primary';
-    const stop = button(msg('Cancel check')); stop.hidden = true;
-    const actions = node('div', '', 'actions'); actions.append(save, stop);
+    const stop = button(msg('Cancel')); stop.hidden = true;
+    const usePat = button(msg('Use PAT')); usePat.className = 'use-pat';
+    const remove = button(msg('Clear PAT')); remove.className = 'danger';
+    const actions = node('div', '', 'actions'); actions.append(save, usePat, remove);
     form.append(label, field, actions);
     let lastResult: Text = '';
     const status = node('p', '', 'result'); status.hidden = true; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
-    const check = button(msg('Check saved Token')), repository = button(msg('Check current repository')), remove = button(msg('Clear local Token')); remove.className = 'danger';
-    const secondary = node('div', '', 'actions'); secondary.append(check, repository, remove);
+    const check = button(msg('Check identity')), repository = button(msg('Check current repository'));
+    const secondary = node('div', '', 'actions'); secondary.append(check, repository, stop);
     const guide = node('section', '', 'guide');
     const create = node('a', msg('Create a fine-grained Token ↗')); create.href = 'https://github.com/settings/personal-access-tokens/new'; create.target = '_blank'; create.rel = 'noopener noreferrer';
     const revoke = node('a', msg('Manage / revoke on GitHub ↗')); revoke.href = 'https://github.com/settings/personal-access-tokens'; revoke.target = '_blank'; revoke.rel = 'noopener noreferrer';
@@ -95,36 +110,65 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
     ] as const;
     for (const text of stepTexts) instructions.append(node('li', msg(text)));
     steps.append(stepTitle, instructions); guide.append(steps);
-    const privacy = node('p', msg('This page can read the Token. Clearing locally does not revoke it on GitHub.'), 'privacy');
-    main.append(header, summary, form, status, secondary, guide, privacy);
+    const privacy = node('p', msg('Page scripts can read the PAT field. Clearing local credentials does not revoke them on GitHub.'), 'privacy');
+    main.append(header, summary, secondary, status, oauth, form, privacy, guide);
     modal.append(main); shadow.append(node('style', css), modal); doc.body.append(host);
     const stopTheme = observeTheme(dark => host.setAttribute('data-theme', dark ? 'dark' : 'light'));
-    let scope: AuthScope | null = null, operation: AbortController | null = null, clearing = false, disposed = false, edited = false;
+    let scope: AuthScope | null = null, operation: AbortController | null = null, updating = false, disposed = false, edited = false;
     const live = () => !disposed && dialog === modal && host.isConnected;
     const report = (message: Text, kind = 'info') => { if (live()) { lastResult = message; status.textContent = renderText(message); status.hidden = false; status.dataset.kind = kind; } };
-    result = report;
-    function controls() { const busy = !!operation || clearing; input.disabled = busy; save.disabled = busy; stop.hidden = !operation; check.disabled = busy || !scope?.authenticated; repository.disabled = busy; remove.disabled = clearing || !scope?.authenticated && !operation; }
+    function controls() {
+      const busy = !!operation || updating;
+      input.disabled = save.disabled = repository.disabled = signIn.disabled = privateRepos.disabled = busy;
+      usePat.disabled = useOAuth.disabled = remove.disabled = disconnect.disabled = busy;
+      stop.hidden = !operation;
+      check.disabled = busy || !scope?.authenticated;
+      usePat.hidden = !scope?.patLogin || scope.method === 'pat';
+      useOAuth.hidden = !scope?.oauthLogin || scope.method === 'oauth';
+      remove.hidden = !scope?.patLogin;
+      disconnect.hidden = !scope?.oauthLogin;
+    }
     function renderSummary() {
-      stored.textContent = t(scope?.authenticated ? 'Token saved' : 'Not configured');
+      stored.textContent = scope?.method ? t('Active: {method}', { method: scope.method === 'oauth' ? 'OAuth' : 'PAT' }) : t(scope?.patLogin || scope?.oauthLogin ? 'Anonymous · saved credentials inactive' : 'Not configured');
       account.textContent = scope?.authenticated ? '@' + scope.login : '';
       summary.dataset.authenticated = String(!!scope?.authenticated);
-      summary.title = t(scope?.authenticated ? 'Token · public and private repositories' : 'Anonymous');
+      patAccount.textContent = scope?.patLogin ? '@' + scope.patLogin : '';
+      oauthAccount.textContent = scope?.oauthLogin ? '@' + scope.oauthLogin + ' · ' + t(scope.privateRepos ? 'repo (read/write)' : 'Public only') : '';
     }
     const stopLanguage = observeLanguage(() => { translations.refresh(); host.lang = getLanguage(); renderSummary(); status.textContent = renderText(lastResult); setRevealed(input.type === 'text'); });
     async function refresh() {
       try {
         const next = await readAuthScope();
-        const token = next.authenticated ? await readSavedToken(next) : null;
+        const token = next.patLogin && !edited ? await readSavedToken(next) : null;
         if (!live() || !isAuthScopeCurrent(next)) return; scope = next;
         if (!edited) input.value = token || '';
         renderSummary(); controls();
       } catch (error) { if (!isAbortError(error)) report(failure(error), 'error'); }
     }
-    cancel = () => { operation?.abort(); input.value = ''; edited = false; setRevealed(false); };
-    const stopObserve = observeAuthScope(() => { input.value = ''; edited = false; setRevealed(false); void refresh(); });
+    async function change(method: AuthMethod, clear: boolean) {
+      if (!scope || updating || operation) return;
+      updating = true; controls();
+      try {
+        let message: Text;
+        if (clear) {
+          await clearToken(method, scope);
+          message = msg('Local {method} removed. Revoke it separately on GitHub.', { method: method === 'pat' ? 'PAT' : 'OAuth' });
+        } else {
+          const next = await selectCredential(method, scope);
+          message = msg('API requests now use {method} · @{login}.', { method: method === 'pat' ? 'PAT' : 'OAuth', login: next.login || '' });
+        }
+        if (live()) { report(message, 'success'); notice(message); }
+      } catch (error) { if (live()) report(failure(error), 'error'); }
+      finally { updating = false; if (live()) { await refresh(); controls(); } }
+    }
+    const stopObserve = observeAuthScope(next => {
+      if (scope?.patLogin && !next.patLogin) edited = false;
+      if (!edited) input.value = '';
+      setRevealed(false); void refresh();
+    });
     dispose = () => {
       if (disposed) return; disposed = true; operation?.abort(); input.value = ''; stopObserve();
-      stopTheme(); stopLanguage(); modal.close(); host.remove(); result = null; cancel = null; dispose = null; dialog = null;
+      hideCode(); stopTheme(); stopLanguage(); modal.close(); host.remove(); dispose = null; dialog = null;
     };
     modal.addEventListener('cancel', event => { event.preventDefault(); close(); });
     modal.addEventListener('close', () => { if (live()) close(); });
@@ -135,26 +179,55 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
     });
     input.addEventListener('input', () => { edited = true; });
     reveal.addEventListener('click', () => setRevealed(input.type === 'password'));
-    stop.addEventListener('click', () => { cancel?.(); report(msg('Cancelling the check…')); });
+    stop.addEventListener('click', () => { operation?.abort(); hideCode(); report(msg('Cancelling…')); });
     done.addEventListener('click', close);
-    remove.addEventListener('click', () => { clearing = true; controls(); void clear().finally(() => { clearing = false; if (live()) { controls(); void refresh(); } }); });
+    remove.addEventListener('click', () => void change('pat', true));
+    disconnect.addEventListener('click', () => void change('oauth', true));
+    usePat.addEventListener('click', () => void change('pat', false));
+    useOAuth.addEventListener('click', () => void change('oauth', false));
+    signIn.addEventListener('click', async () => {
+      if (operation || updating) return;
+      const controller = new AbortController(); operation = controller; setRevealed(false); controls(); report(msg('Requesting a code from GitHub…'));
+      try {
+        const next = await signInWithGitHub(privateRepos.checked, (shortCode, deadline) => {
+          if (!live() || controller.signal.aborted) return;
+          code.textContent = shortCode; copyLabel.replaceChildren(copyHint); device.hidden = false;
+          copy.onclick = async () => {
+            let result;
+            try { await navigator.clipboard.writeText(shortCode); result = copied; }
+            catch { result = copyFailed; }
+            if (live() && operation === controller && !controller.signal.aborted) copyLabel.replaceChildren(result);
+          };
+          report(msg('Waiting for approval on GitHub. Code expires at {time}.', { time: new Date(deadline) }));
+          copy.focus();
+        }, controller.signal);
+        if (!live() || controller.signal.aborted || !isAuthScopeCurrent(next)) return;
+        privateRepos.checked = false; warning.hidden = true;
+        const message = msg('API requests now use {method} · @{login}.', { method: 'OAuth', login: next.login || '' });
+        report(message, 'success'); notice(message);
+      } catch (error) { if (live()) report(failure(error), 'error'); }
+      finally {
+        operation = null; hideCode();
+        if (live()) { controls(); void refresh(); }
+      }
+    });
     form.addEventListener('submit', event => {
-      event.preventDefault(); if (operation || clearing) return;
+      event.preventDefault(); if (operation || updating) return;
       const candidate = input.value; input.value = ''; edited = false; setRevealed(false);
       const controller = new AbortController(); operation = controller; controls(); report(msg('Checking identity with GitHub. Candidate is not saved yet…'));
       void configureToken(candidate, controller.signal).then(next => { if (!live() || controller.signal.aborted) return; report(msg('Saved and read back from userscript storage. API account: @{login}. Repository permissions are checked separately.', { login: next.login || '' }), 'success'); notice(msg('Token saved. API requests now use @{login}.', { login: next.login || '' })); }).catch(error => report(failure(error), 'error')).finally(() => { if (operation === controller) operation = null; if (live()) { controls(); void refresh(); } });
     });
     check.addEventListener('click', () => {
-      if (operation || clearing || !scope?.authenticated) return;
+      if (operation || updating || !scope?.authenticated) return;
       const checked = scope, controller = new AbortController(); operation = controller; controls(); report(msg('Checking saved Token identity…'));
       void getGitHubClient(checked).then(client => client.getIdentity(controller.signal)).then(identity => { if (live() && !controller.signal.aborted && isAuthScopeCurrent(checked)) report(msg('Identity verified: @{login}.', { login: identity.login }), 'success'); }).catch(error => report(failure(error), 'error')).finally(() => { if (operation === controller) operation = null; if (live()) controls(); });
     });
     repository.addEventListener('click', () => {
-      if (operation || clearing) return;
+      if (operation || updating) return;
       const controller = new AbortController(); operation = controller; controls(); report(msg('Checking identity and repository access…'));
       void checkRepository(controller.signal).then(message => { if (live() && !controller.signal.aborted) report(message, 'success'); }).catch(error => report(failure(error), 'error')).finally(() => { if (operation === controller) operation = null; if (live()) controls(); });
     });
-    controls(); void refresh(); modal.showModal(); input.focus();
+    controls(); void refresh(); modal.showModal(); signIn.focus();
   }
   return { open, close };
 }

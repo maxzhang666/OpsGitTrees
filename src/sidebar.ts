@@ -63,8 +63,8 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
   const treeMessage = element('section', 'tree-message'); treeMessage.hidden = true; treeMessage.setAttribute('role', 'region'); translations.bind(treeMessage, msg('Directory loading status'), 'aria-label');
   const messageTitle = element('strong', 'tree-message-title'), messageReason = element('p', 'tree-message-reason');
   const retryTime = element('p', 'tree-retry-time');
-  const authHint = text('p', 'tree-auth-hint', 'No Token configured: requests use the anonymous API quota. GitHub sign-in does not authorize the script. Wait or configure a read-only Token.');
-  const messageToken = action('Manage Token…', 'Configure a read-only Token', 'message-token');
+  const authHint = text('p', 'tree-auth-hint', 'Using anonymous quota. Wait, sign in with GitHub or configure a PAT.');
+  const messageToken = action('Sign in or configure a PAT', 'Sign in or configure a PAT', 'message-token');
   const messageActions = element('div', 'tree-message-actions'); messageActions.append(resume, messageToken);
   treeMessage.append(messageTitle, messageReason, retryTime, authHint, messageActions); treeArea.append(treeMessage, viewport, loading, noResults);
   const settingsPanel = element('section', 'settings'); settingsPanel.hidden = true;
@@ -139,7 +139,10 @@ export function mountSidebar(initialSettings: Settings): SidebarHandle {
     if (!destroyed) { clearCache.disabled = false; renderDirectoryCache(); }
   }
   let auth: AuthScope = { id: 'anonymous', login: null, authenticated: false };
-  function renderAuth() { identity.textContent = auth.authenticated ? t('Token saved · @{login}', { login: auth.login || '' }) : t('No Token configured.'); }
+  function renderAuth() {
+    identity.textContent = auth.authenticated ? t('{method} · @{login}', { method: auth.method === 'oauth' ? 'OAuth' : 'PAT', login: auth.login || '' })
+      : t(auth.patLogin || auth.oauthLogin ? 'Anonymous · saved credentials inactive' : 'No Token configured.');
+  }
   function renderStatus() {
     const index = model.index;
     const state = index.state === 'complete' ? t('Complete') : t('Index incomplete — {state}', { state: msg(index.state) });

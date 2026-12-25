@@ -22,7 +22,7 @@ export default defineConfig({
       description: { '': 'Lightweight GitHub repository tree and path navigation', 'zh-CN': '轻量的 GitHub 仓库文件树与路径导航' },
       icon: 'https://raw.githubusercontent.com/maxzhang666/OpsGitTrees/main/assets/icon.png',
       match: ['https://github.com/*'],
-      connect: ['api.github.com', 'cdn.jsdelivr.net'],
+      connect: ['api.github.com', 'github.com', 'cdn.jsdelivr.net'],
       noframes: true,
       'inject-into': 'content',
       sandbox: 'DOM',

@@ -50,7 +50,7 @@
 
 ### Repository Access
 
-- **Optional Token authentication**: Browse public repositories anonymously, or configure a Token to read repository directories within its authorized scope.
+- **Optional GitHub authentication**: Browse public repositories anonymously, sign in with GitHub or use a read-only PAT. Save both credentials and switch manually.
 
 ## Preview
 
@@ -65,7 +65,7 @@ Browse directories, filter file paths, and locate the file you are currently rea
 
 <img src="https://raw.githubusercontent.com/maxzhang666/OpsGitTrees/main/assets/screenshots/settings.webp" alt="OpsGitTrees sidebar settings" width="320">
 
-**Token management** — Configure a read-only credential and check the current repository's read access separately.
+**Token management** — Sign in with GitHub or configure a read-only PAT, then check repository access separately. The screenshot shows the earlier PAT interface.
 
 <img src="https://raw.githubusercontent.com/maxzhang666/OpsGitTrees/main/assets/screenshots/token-management.webp" alt="OpsGitTrees Token management dialog" width="640">
 
@@ -76,7 +76,7 @@ Browse directories, filter file paths, and locate the file you are currently rea
 1. Install and enable the [ScriptCat](https://scriptcat.org/) browser extension.
 2. Click [Install the script](https://raw.githubusercontent.com/maxzhang666/OpsGitTrees/main/dist/opsgittrees.user.js) and follow your userscript manager's installation prompts. If the browser only displays the script as text, copy its full contents, create a new script in ScriptCat, and save it.
 3. Open or refresh a GitHub repository's root, directory, or file page to see the navigation sidebar, docked on the left by default. Choose the right side in Settings or use the footer button to switch sides quickly.
-4. If your userscript manager asks for cross-origin request permission, allow `api.github.com` to load the directory index. Colored icon themes also require `cdn.jsdelivr.net`.
+4. If prompted, allow `api.github.com` to load the directory index, `github.com` for GitHub sign-in, and `cdn.jsdelivr.net` for colored icon themes.
 
 No Token is required to get started with public repositories. The script supports `github.com`; self-hosted GitHub Enterprise instances and other code hosting platforms are not currently supported.
 
@@ -101,11 +101,17 @@ Shortcuts are enabled by default and can be disabled in the sidebar settings. Th
 
 ## Token Setup and Privacy
 
-No Token is required to get started with public repositories. To read private repositories or use the authenticated GitHub API request quota, configure a fine-grained personal access token (PAT).
+Public repositories work anonymously by default. Open **Settings → GitHub API authentication → Manage Token…** in the sidebar to sign in with GitHub or use a fine-grained personal access token (PAT). No OpsGitTrees account is needed.
 
-Requests are anonymous when no Token is saved. **Once a Token is verified and saved, all GitHub API requests use it, including requests for public repositories.** No additional switch is needed. The API account may differ from the account signed in on GitHub's website.
+1. **Sign in with GitHub** requests public access by default. To include private repositories, check **Access private repositories** before signing in.
+2. Keep the dialog open. Click the short code to copy it, paste it at [github.com/login/device](https://github.com/login/device), check the app, account and permissions, then approve. Only enter a code you just requested yourself. Never share it. Closing the dialog stops polling.
+3. Return to the dialog to see the API account and select **Check current repository**. Switching between authorized repositories does not require another login. Organizations may require approval or SSO.
 
-> **Security: The dialog shares the DOM with the GitHub page, so page scripts may read a Token you enter or one filled in from storage. Password masking and Shadow DOM are not security boundaries.** Grant only read access to the repositories you need and set an appropriate expiration date.
+> **Private repository access via OAuth requires `repo`, which includes your existing write permissions.** OpsGitTrees only reads the repository tree. For strictly read-only credentials, use a fine-grained PAT instead.
+>
+> **The PAT field shares the GitHub page DOM. Page scripts may read a PAT you enter or one filled in from storage. Password masking and Shadow DOM are not security boundaries.** OAuth access and refresh tokens are never filled in. Manager backups or sync may include both credentials.
+
+One OAuth login and one PAT can be saved separately. A successful sign-in or PAT save activates that method. You can also switch manually. **All repository API requests, including public ones, use only the active method. Failures never switch credentials automatically.** Removing the active method returns to anonymous access. The API account can differ from your GitHub website account.
 
 <details>
 <summary>Create and configure a fine-grained Token (read-only)</summary>
@@ -126,9 +132,9 @@ Organization repositories may require administrator approval or SSO authorizatio
 
 **This project has no server or backend.** The Token is sent directly from your browser to GitHub's official API.
 
-- **Local storage**: The raw Token value is saved through the userscript manager's GM storage API, not in the GitHub page's `localStorage` or cookies. The in-page configuration dialog automatically fills in the saved Token, masked by default. Use the eye button on the right side of the input to show or hide it.
-- **Destination**: This script sends the Token to `api.github.com` over HTTPS in the `Authorization` header, only when verifying identity or making repository API requests.
-- **Clearing and revoking**: **Clear local Token** removes the local credential and invalidates private caches; it **does not revoke the Token on GitHub**. To revoke it, visit [GitHub's Token settings](https://github.com/settings/personal-access-tokens).
+- **Local storage**: The userscript manager saves credentials in GM storage, not in the page's `localStorage` or cookies. The dialog fills in your saved PAT even when OAuth is active, without switching methods. The PAT is masked by default. Use the eye button to show or hide it.
+- **Destination**: Device authorization and on-demand renewal connect directly to `github.com` over HTTPS. Refresh tokens are used only for renewal. Identity and repository API requests send the access token or PAT to `api.github.com` over HTTPS in the `Authorization` header.
+- **Clearing and revoking**: **Disconnect OAuth** and **Clear PAT** remove the respective local credentials. They **do not revoke access on GitHub**. To revoke it, visit [GitHub's OAuth application settings](https://github.com/settings/applications) or [Token settings](https://github.com/settings/personal-access-tokens).
 - **Backups and sync**: Your userscript manager's backup or sync features may include the saved Token, depending on the manager and your configuration. These features are outside this script's control. Review those settings if you want to keep the Token on this device only.
 - **Theme CDN**: The two colored icon themes are downloaded separately from jsDelivr on demand, verified, and cached. Only when a colored theme is selected and no matching cache is available does the script anonymously request a version-pinned theme JSON file. It sends no Token or repository-related application parameters to the CDN. The CDN can see network connection information and the requested theme. The main script checks the content length and SHA-256 digest and does not execute remote JavaScript.
 
@@ -151,7 +157,7 @@ Not necessarily. Large repositories, network failures, or GitHub API rate limits
 <details>
 <summary>Why can I open a private repository on GitHub, but the script says access is denied?</summary>
 
-The script reads directories through the GitHub API; being signed in on the website does not replace API authorization. Check the Token's resource owner, repository scope, expiration, read-only permissions, and organization approval or SSO status. Use **Check current repository** to confirm access.
+Signing in on the website does not replace API authorization. Check the active method and account. For OAuth, select **Access private repositories** before signing in. For PATs, check the resource owner, repository selection and read permissions. Check expiration, organization approval and SSO status, then use **Check current repository**.
 
 </details>
 
@@ -183,7 +189,7 @@ The project is still at an early stage. Some interactions have been verified in 
 - [ ] More complete keyboard navigation
 - [ ] Open in online VS Code
 - [ ] Enhanced pull request navigation
-- [ ] GitHub connection authorization
+- [x] GitHub sign-in (OAuth Device Flow)
 
 ## Feedback and Contributions
 

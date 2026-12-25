@@ -143,7 +143,7 @@ export async function startApplication(): Promise<{ stop(): void }> {
       if (hinted) verification.then(actual => { if (actual.repoId !== hinted || actual.visibility !== 'public') distrust(repository, hinted, ticket); }, error => { if (error instanceof ApiError && error.kind !== 'network' && error.kind !== 'rate') distrust(repository, hinted, ticket); });
       const metadata: RepositoryMetadata = hinted ? { owner: pageOwner, repo: pageRepo, repoId: hinted, visibility: 'public' } : await verification;
       if (!live(ticket)) return;
-      if (metadata.visibility !== 'public' && !scope.authenticated) throw new ApiError('auth', msg('Configure a fine-grained read-only PAT in Settings → API authentication to read this repository.'));
+      if (metadata.visibility !== 'public' && !scope.authenticated) throw new ApiError('auth', msg('Sign in with private repository access or configure a read-only PAT in Settings → GitHub API authentication.'));
       if (page.kind === 'empty') { handle.setContext(page); handle.setIndex({ entries: new Map(), children: new Map(), state: 'empty', pending: 0 }); navigationProgress.finish(); return; }
       const pageContext = page.context;
       const commit: CommitContext = { ...pageContext, ...metadata };
