@@ -1,5 +1,6 @@
 import { beforeEach, vi } from 'vitest';
 import { resetGM } from './gm';
+import { installIndexedDb } from './indexed-db';
 vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
 vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0));
@@ -13,7 +14,7 @@ Object.defineProperty(navigator, 'locks', { configurable: true, value: {
   },
 } });
 beforeEach(() => {
-  resetGM(); document.body.replaceChildren(); document.head.replaceChildren(); history.replaceState(null, '', '/');
+  resetGM(); installIndexedDb(); document.body.replaceChildren(); document.head.replaceChildren(); history.replaceState(null, '', '/');
   for (const [dimension, size] of [['clientWidth', 280], ['clientHeight', 480]] as const) {
     const get = Object.getOwnPropertyDescriptor(Element.prototype, dimension)!.get!;
     vi.spyOn(Element.prototype, dimension, 'get').mockImplementation(function (this: Element) {

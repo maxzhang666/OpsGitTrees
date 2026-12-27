@@ -59,7 +59,7 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 
 主题更新先运行 `scripts/generate-file-icons.mjs`，将主题 JSON、来源记录和许可证作为资源提交发布，再运行 `node scripts/pin-file-icons.mjs <完整资源提交哈希>` 更新清单，最后构建并发布主脚本。构建会拒绝本地资源与清单长度或摘要不一致。主题 URL 固定到清单中的完整提交，而不是 `main` 或 `latest`。
 
-主题缓存使用独立键 `ogt:icons:v1:material`／`ogt:icons:v1:atom`，每个槽只保留一份 `{ sha256, text }`。文本载荷放在页面源站的 IndexedDB（库 `opsgittrees`、仓库 `blobs`），因为 ScriptCat 等管理器把脚本的全部 GM 值存成一条记录、每次写入都整体重写；IndexedDB 不可用时回退 GM，首次读取把已有的 GM 记录迁出。缓存与下载内容都需匹配主包清单；失效缓存不作为当前版本使用。缓存读取失败仍可下载，缓存写入失败仍可在当前页面使用已校验主题；未选中的主题不下载，下载失败不自动重试。
+主题缓存使用独立键 `ogt:icons:v1:material`／`ogt:icons:v1:atom`，每个槽只保留一份 `{ sha256, text }`。文本载荷只放在页面源站的 IndexedDB（库 `opsgittrees`、仓库 `blobs`），不再回退到 GM，也不迁移旧 GM 记录；这样不会把多兆字节主题重新写入脚本管理器的 GM 记录。缓存与下载内容都需匹配主包清单；失效缓存不作为当前版本使用。IndexedDB 读取或写入失败时，缓存按未命中处理，当前页面仍可使用已校验主题或重新下载；未选中的主题不下载，下载失败不自动重试。
 
 同仓库的脚本库入口由 `scripts/build-file-icon-libraries.mjs` 在 `pnpm build` 时从同一份 JSON 生成，输出到 `dist/file-icon-themes/`。每套主题单独提供经典 JS 入口和产物完整性清单；不附加许可证注释或复制许可证文件，只向消费脚本注册数据，不包含下载、GM 存储或 DOM 行为。主脚本不引用这些 JS，仍采用可选 JSON 加载；接口与发布规则见 [文件图标脚本库](file-icon-library.md)。
 

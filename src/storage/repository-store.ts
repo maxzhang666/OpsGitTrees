@@ -39,16 +39,29 @@ function stalePrivateScopeForKey(key: string): string | null {
 }
 // Tree blocks live in IndexedDB: ScriptCat rewrites a script's whole GM record on every
 // write, so keeping multi-megabyte blocks in GM made each block write stall the browser.
-function isCacheKey(key: string): boolean { return key.startsWith(cachePrefix); }
-async function readRaw(key: string): Promise<unknown> {
-  return isCacheKey(key) ? readBlob<string>(key) : GM.getValue<unknown>(key);
+type StoredKey = { key: string; blob: boolean; gm: boolean };
+type StoredKeyInventory = { entries: StoredKey[]; blobError?: unknown };
+type StoredKeySource = 'blob' | 'gm';
+async function readStored(source: StoredKeySource, key: string): Promise<unknown> {
+  return source === 'blob' ? readBlob<string>(key) : GM.getValue<unknown>(key);
 }
-async function deleteRaw(key: string): Promise<void> {
-  if (isCacheKey(key)) { await deleteBlob(key); return; }
-  await GM.deleteValue(key);
+async function deleteStored(source: StoredKeySource, key: string): Promise<void> {
+  if (source === 'blob') await deleteBlob(key);
+  else await GM.deleteValue(key);
 }
-async function storedKeys(): Promise<string[]> {
-  return [...new Set([...await listBlobKeys(), ...await GM.listValues()])];
+async function readRaw(key: string): Promise<unknown> { return readStored('blob', key); }
+async function storedKeys(): Promise<StoredKeyInventory> {
+  const entries = new Map<string, StoredKey>();
+  let blobError: unknown;
+  try {
+    for (const key of await listBlobKeys()) entries.set(key, { key, blob: true, gm: false });
+  } catch (error) { blobError = error; }
+  for (const key of await GM.listValues()) {
+    const current = entries.get(key);
+    if (current) current.gm = true;
+    else entries.set(key, { key, blob: false, gm: true });
+  }
+  return { entries: [...entries.values()], blobError };
 }
 async function allowed(context: CommitContext, scope: AuthScope): Promise<boolean> {
   if (context.visibility === 'public') return true;
@@ -64,12 +77,12 @@ async function readCacheRecord(key: string, context: CommitContext, scope: AuthS
   return record;
 }
 // Callers hold storage before taking authorization; helpers never reacquire storage.
-async function deleteUnchanged(key: string, raw: unknown, scope: AuthScope): Promise<boolean> {
+async function deleteUnchanged(key: string, raw: unknown, scope: AuthScope, source: StoredKeySource = 'blob'): Promise<boolean> {
   return withAuthLock(async () => {
     if (!isAuthScopeCurrent(scope)) return false;
-    const current = await readRaw(key);
+    const current = await readStored(source, key);
     if (!isAuthScopeCurrent(scope) || current !== raw) return false;
-    await deleteRaw(key);
+    await deleteStored(source, key);
     return true;
   });
 }
@@ -88,29 +101,38 @@ async function finishWrite(key: string, serialized: string, context: CommitConte
   }
 }
 export async function countDirectoryCache(): Promise<number> {
-  const keys = await measureAsync('cache.directory_count.list', 0, () => storedKeys());
+  const inventory = await measureAsync('cache.directory_count.list', 0, () => storedKeys());
+  if (inventory.blobError) throw inventory.blobError;
   let count = 0;
-  for (const key of keys) if (key.startsWith(cachePrefix) || legacyScopeForKey(key, 'tree') !== null) count++;
+  for (const { key } of inventory.entries) if (key.startsWith(cachePrefix) || legacyScopeForKey(key, 'tree') !== null) count++;
   return count;
 }
 export async function clearDirectoryCache(): Promise<void> {
   await measureAsync('cache.directory_clear.locked', 0, () => withStorageLock(async () => {
-    const keys = await measureAsync('cache.directory_clear.list', 0, () => storedKeys());
-    for (const key of keys) if (key.startsWith(cachePrefix) || legacyScopeForKey(key, 'tree') !== null) await deleteRaw(key);
+    const inventory = await measureAsync('cache.directory_clear.list', 0, () => storedKeys());
+    for (const { key, blob, gm } of inventory.entries) {
+      if (!key.startsWith(cachePrefix) && legacyScopeForKey(key, 'tree') === null) continue;
+      if (blob) await deleteStored('blob', key);
+      if (gm) await deleteStored('gm', key);
+    }
+    if (inventory.blobError) throw inventory.blobError;
   }));
 }
 export async function purgePrivateData(): Promise<void> {
   await measureAsync('cache.private_cleanup.locked', 0, () => withStorageLock(async () => {
     const scope = await readAuthScope();
-    const keys = await measureAsync('cache.private_cleanup.list', 0, () => storedKeys());
-    for (const key of keys) {
+    const inventory = await measureAsync('cache.private_cleanup.list', 0, () => storedKeys());
+    for (const { key, blob, gm } of inventory.entries) {
       if (!isAuthScopeCurrent(scope)) return;
       const staleScope = stalePrivateScopeForKey(key);
       if (staleScope === null || staleScope === scope.id) continue;
-      const raw = await measureAsync('cache.private_cleanup.get', 0, () => readRaw(key));
-      if (!isAuthScopeCurrent(scope)) return;
-      await deleteUnchanged(key, raw, scope);
+      for (const source of (['blob', 'gm'] as const).filter(source => source === 'blob' ? blob : gm)) {
+        const raw = await measureAsync('cache.private_cleanup.get', 0, () => readStored(source, key));
+        if (!isAuthScopeCurrent(scope)) return;
+        await deleteUnchanged(key, raw, scope, source);
+      }
     }
+    if (inventory.blobError) throw inventory.blobError;
   }));
 }
 function withStorageLock<T>(operation: () => Promise<T>): Promise<T> {

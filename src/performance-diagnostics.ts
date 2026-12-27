@@ -5,6 +5,7 @@ const enabled = new URL(location.href).searchParams.get('opsgittrees_perf') === 
 const timings = new Map<string, Timing>();
 const counts = new Map<string, number>();
 let lastFlush = performance.now();
+let longTaskObserver: PerformanceObserver | undefined;
 
 export function performanceDiagnosticsEnabled(): boolean { return enabled; }
 
@@ -62,9 +63,17 @@ export function flushPerformanceDiagnostics(): void {
 }
 
 if (enabled) {
+  if (typeof PerformanceObserver !== 'undefined') {
+    try {
+      longTaskObserver = new PerformanceObserver(list => {
+        for (const entry of list.getEntries()) recordPerformanceTiming('browser.longtask', entry.duration);
+      });
+      longTaskObserver.observe({ type: 'longtask', buffered: true });
+    } catch { longTaskObserver = undefined; }
+  }
   const interval = window.setInterval(flushPerformanceDiagnostics, 5000);
   const stop = window.setTimeout(() => window.clearInterval(interval), 60000);
   window.addEventListener('pagehide', () => {
-    window.clearInterval(interval); window.clearTimeout(stop); flushPerformanceDiagnostics();
+    window.clearInterval(interval); window.clearTimeout(stop); longTaskObserver?.disconnect(); flushPerformanceDiagnostics();
   }, { once: true });
 }

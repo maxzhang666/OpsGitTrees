@@ -8,6 +8,7 @@ import { clearToken, configureToken, readAuthScope } from '../src/credentials';
 import { mountSidebar } from '../src/sidebar';
 import { readView, writeView } from '../src/storage/repository-store';
 import * as storage from '../src/storage/repository-store';
+import * as blobStore from '../src/blob-store';
 import { defaultSettings, readSettings, writeSettings } from '../src/settings';
 import * as settings from '../src/settings';
 import { TreeIndex } from '../src/tree-index';
@@ -16,6 +17,7 @@ import type { Settings, SidebarHandle } from '../src/types';
 import { codePage, context, entry, settleTree, sha } from './fixtures';
 import { setLanguage } from '../src/i18n';
 import { deferred, GM, GM_setValue, menus, requests, setHttpHandler, values } from './gm';
+import { stores as blobStores } from './indexed-db';
 import { loadFileIconTheme } from '../src/file-icons';
 beforeAll(async () => {
   (await application)?.stop();
@@ -368,7 +370,7 @@ it('does not store a private commit mapping that navigation never reads', async 
   await vi.waitFor(() => expect(status()).toContain('Complete'));
   const scope = await readAuthScope();
   const key = 'ogt:cache:v2:' + JSON.stringify(['commit', context.repoId, context.commitSha, scope.id]);
-  expect(values.has(key)).toBe(false);
+  expect(blobStores.get('blobs')!.has(key)).toBe(false);
 });
 it('a repository becoming private cannot reuse its old public directory block', async () => {
   let privateNow = false;
@@ -425,30 +427,30 @@ it('a late commit-cache result cannot replace a newer branch', async () => {
   expect(requests.filter(r => new URL(r.url).pathname.endsWith('/git/trees/' + sha(2)))).toHaveLength(0);
 });
 it('commit and block cache I/O failure still permits usable network-loaded paths', async () => {
-  const get = GM.getValue, set = GM.setValue;
-  vi.spyOn(GM, 'getValue').mockImplementation(async <T>(key: string, fallback?: T): Promise<T> => {
+  const read = blobStore.readBlob, write = blobStore.writeBlob;
+  vi.spyOn(blobStore, 'readBlob').mockImplementation(async key => {
     if (key.startsWith('ogt:cache:v2:')) throw new Error('cache read unavailable');
-    return get(key, fallback);
+    return read(key);
   });
-  vi.spyOn(GM, 'setValue').mockImplementation(async (key, value) => {
+  vi.spyOn(blobStore, 'writeBlob').mockImplementation(async (key, value) => {
     if (key.startsWith('ogt:cache:v2:')) throw new Error('cache write unavailable');
-    return set(key, value);
+    return write(key, value);
   });
   codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
   await search('help.md'); expect(paths()).toContain('docs/help.md');
   expect(requests.filter(r => r.url.includes('/git/commits/'))).toHaveLength(1);
   expect(requests.filter(r => r.url.includes('/git/trees/'))).toHaveLength(1);
-  expect([...values.keys()].some(key => key.startsWith('ogt:cache:v2:'))).toBe(false);
+  expect([...blobStores.get('blobs')!.keys()].some(key => key.startsWith('ogt:cache:v2:'))).toBe(false);
 });
 it('startup reads only the active repository cache without enumerating other repositories', async () => {
   const otherKey = 'ogt:cache:v2:' + JSON.stringify(['tree', 2, sha(99), true, 'public']);
-  values.set(otherKey, 'another repository');
+  blobStores.get('blobs')!.set(otherKey, 'another repository');
   const listValues = vi.spyOn(GM, 'listValues'), getValue = vi.spyOn(GM, 'getValue');
   codePage(); api(); app = await startApplication(); await vi.waitFor(() => expect(status()).toContain('Complete'));
   expect(paths()).toContain('docs');
   expect(listValues).not.toHaveBeenCalled();
   expect(getValue.mock.calls.map(([key]) => key)).not.toContain(otherKey);
-  expect(values.get(otherKey)).toBe('another repository');
+  expect(blobStores.get('blobs')!.get(otherKey)).toBe('another repository');
 });
 it('initial deep-file positioning never overrides a saved collapsed preference', async () => {
   await writeSettings({ ...defaultSettings, collapsed: true }); codePage('src/auth/file00.ts'); api();
@@ -925,7 +927,7 @@ it('a failed manual clear reports the failure and keeps the remaining cache coun
   root().querySelector<HTMLButtonElement>('.settings-toggle')!.click();
   const clear = root().querySelector<HTMLButtonElement>('.clear-directory-cache')!;
   await vi.waitFor(() => expect(clear.disabled).toBe(false));
-  vi.spyOn(GM, 'deleteValue').mockRejectedValueOnce(new Error('Storage deletion denied'));
+  vi.spyOn(blobStore, 'deleteBlob').mockRejectedValueOnce(new Error('Storage deletion denied'));
   clear.click(); expect(clear.disabled).toBe(true);
   await vi.waitFor(() => expect(root().querySelector('.cache-status')!.textContent).toMatch(/failed/i));
   expect(root().querySelector('.cache-count')!.textContent).toContain('1');

@@ -33,3 +33,29 @@ it('aggregates measured phases and counters for an explicitly enabled session', 
   expect(report.counts['cache.hit']).toBe(2);
   window.dispatchEvent(new Event('pagehide'));
 });
+
+it('samples browser long tasks when the Long Tasks API is available', async () => {
+  history.replaceState(null, '', '/?opsgittrees_perf=1');
+  let callback!: PerformanceObserverCallback;
+  const observe = vi.fn(), disconnect = vi.fn();
+  const original = globalThis.PerformanceObserver;
+  vi.stubGlobal('PerformanceObserver', class {
+    constructor(next: PerformanceObserverCallback) { callback = next; }
+    observe = observe;
+    disconnect = disconnect;
+  });
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+  try {
+    const diagnostics = await import('../src/performance-diagnostics');
+    callback({ getEntries: () => [{ duration: 87 } as PerformanceEntry] } as PerformanceObserverEntryList, {} as PerformanceObserver);
+    diagnostics.flushPerformanceDiagnostics();
+    const report = log.mock.calls[0]?.[1] as { timings: Record<string, { calls: number; maxMs: number }> };
+    expect(report.timings['browser.longtask']).toMatchObject({ calls: 1, maxMs: 87 });
+    expect(observe).toHaveBeenCalledWith({ type: 'longtask', buffered: true });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(disconnect).toHaveBeenCalledOnce();
+  } finally {
+    if (original) vi.stubGlobal('PerformanceObserver', original);
+    else Reflect.deleteProperty(globalThis, 'PerformanceObserver');
+  }
+});

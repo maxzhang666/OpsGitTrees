@@ -7,18 +7,22 @@ import { context, entry, settleTree } from './fixtures';
 import type { FileIconTheme, SidebarHandle } from '../src/types';
 import type * as GmModule from './gm';
 import type * as FileIconsModule from '../src/file-icons';
+import type * as BlobStoreModule from '../src/blob-store';
 import type { Reply } from './gm';
+import { stores as blobStores } from './indexed-db';
 import { TreeIndex } from '../src/tree-index';
 
 const material = readFileSync(resolve('src/file-icon-themes/material.json'), 'utf8');
 const atom = readFileSync(resolve('src/file-icon-themes/atom.json'), 'utf8');
 let gm: typeof GmModule;
 let icons: typeof FileIconsModule;
+let blobStore: typeof BlobStoreModule;
 let sidebar: SidebarHandle | undefined;
 beforeEach(async () => {
   // Cold-load tests must reload module-owned themes; static imports retain earlier cases' state.
   vi.resetModules(); vi.stubGlobal('crypto', webcrypto);
   gm = await import('./gm'); gm.resetGM();
+  blobStore = await import('../src/blob-store');
   icons = await import('../src/file-icons');
 });
 afterEach(() => { sidebar?.destroy(); sidebar = undefined; });
@@ -43,17 +47,17 @@ it('renders default icons without network and keeps unloaded themes usable while
   expect(request.headers).toEqual({ Accept: 'application/json' }); expect(request.cookie).toBeUndefined();
   reply.resolve({ body: material }); expect(await first).toBe(true);
   expect(artwork('material')).not.toBe(plain); expect(artwork('atom')).toBe(plain);
-  expect(gm.values.get('ogt:icons:v1:material')).toEqual({ sha256: manifest.themes.material.sha256, text: material });
+  expect(blobStores.get('blobs')!.get('ogt:icons:v1:material')).toEqual({ sha256: manifest.themes.material.sha256, text: material });
 });
 
 it('uses a matching verified cache offline without a request', async () => {
-  gm.values.set('ogt:icons:v1:material', { sha256: manifest.themes.material.sha256, text: material });
+  blobStores.get('blobs')!.set('ogt:icons:v1:material', { sha256: manifest.themes.material.sha256, text: material });
   expect(await icons.loadFileIconTheme('material')).toBe(true);
   expect(artwork('material')).not.toBe(artwork('default')); expect(gm.requests).toHaveLength(0);
 });
 
 it('restores a saved initial theme from verified cache without blocking tree creation', async () => {
-  gm.values.set('ogt:icons:v1:material', { sha256: manifest.themes.material.sha256, text: material });
+  blobStores.get('blobs')!.set('ogt:icons:v1:material', { sha256: manifest.themes.material.sha256, text: material });
   const { root } = await mount('material');
   const row = root.querySelector<HTMLElement>('[data-path="src/package.json"]')!;
   expect(row).not.toBeNull();
@@ -63,11 +67,11 @@ it('restores a saved initial theme from verified cache without blocking tree cre
 });
 
 it.each(['old-version', 'changed-content'])('replaces %s cache with verified current data', async kind => {
-  gm.values.set('ogt:icons:v1:material', { sha256: kind === 'old-version' ? '0'.repeat(64) : manifest.themes.material.sha256, text: kind === 'changed-content' ? material.replace('svg', 'xxx') : material });
+  blobStores.get('blobs')!.set('ogt:icons:v1:material', { sha256: kind === 'old-version' ? '0'.repeat(64) : manifest.themes.material.sha256, text: kind === 'changed-content' ? material.replace('svg', 'xxx') : material });
   gm.setHttpHandler(async () => ({ body: material }));
   expect(await icons.loadFileIconTheme('material')).toBe(true); expect(gm.requests).toHaveLength(1);
   expect(artwork('material')).not.toBe(artwork('default'));
-  expect(gm.values.get('ogt:icons:v1:material')).toEqual({ sha256: manifest.themes.material.sha256, text: material });
+  expect(blobStores.get('blobs')!.get('ogt:icons:v1:material')).toEqual({ sha256: manifest.themes.material.sha256, text: material });
 });
 
 it.each(['http', 'redirect', 'modified-svg', 'oversized', 'timeout'])('keeps defaults and no bad cache on %s failure, then permits an explicit later retry', async failure => {
@@ -76,14 +80,14 @@ it.each(['http', 'redirect', 'modified-svg', 'oversized', 'timeout'])('keeps def
     return { body: failure === 'modified-svg' ? material.replace('svg', 'xxx') : failure === 'oversized' ? material + ' ' : material, status: failure === 'http' ? 503 : 200, finalUrl: failure === 'redirect' ? 'https://example.com/theme.json' : undefined };
   });
   expect(await icons.loadFileIconTheme('material')).toBe(false); expect(artwork('material')).toBe(artwork('default'));
-  expect(gm.values.has('ogt:icons:v1:material')).toBe(false); expect(gm.requests).toHaveLength(1);
+  expect(blobStores.get('blobs')!.has('ogt:icons:v1:material')).toBe(false); expect(gm.requests).toHaveLength(1);
   gm.setHttpHandler(async () => ({ body: material }));
   expect(await icons.loadFileIconTheme('material')).toBe(true); expect(artwork('material')).not.toBe(artwork('default'));
 });
 
 it('uses verified artwork despite cache read and write denial', async () => {
-  vi.spyOn(gm.GM, 'getValue').mockRejectedValue(new Error('denied'));
-  vi.spyOn(gm.GM, 'setValue').mockRejectedValue(new Error('quota'));
+  vi.spyOn(blobStore, 'readBlob').mockRejectedValue(new Error('denied'));
+  vi.spyOn(blobStore, 'writeBlob').mockRejectedValue(new Error('quota'));
   gm.setHttpHandler(async () => ({ body: atom }));
   expect(await icons.loadFileIconTheme('atom')).toBe(true); expect(artwork('atom')).not.toBe(artwork('default'));
   await icons.loadFileIconTheme('atom'); expect(gm.requests).toHaveLength(1);

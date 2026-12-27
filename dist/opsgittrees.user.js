@@ -293,6 +293,7 @@
 	var timings = new Map();
 	var counts = new Map();
 	var lastFlush = performance.now();
+	var longTaskObserver;
 	function performanceDiagnosticsEnabled() {
 		return enabled;
 	}
@@ -362,11 +363,23 @@
 		lastFlush = now;
 	}
 	if (enabled) {
+		if (typeof PerformanceObserver !== "undefined") try {
+			longTaskObserver = new PerformanceObserver((list) => {
+				for (const entry of list.getEntries()) recordPerformanceTiming("browser.longtask", entry.duration);
+			});
+			longTaskObserver.observe({
+				type: "longtask",
+				buffered: true
+			});
+		} catch {
+			longTaskObserver = void 0;
+		}
 		const interval = window.setInterval(flushPerformanceDiagnostics, 5e3);
 		const stop = window.setTimeout(() => window.clearInterval(interval), 6e4);
 		window.addEventListener("pagehide", () => {
 			window.clearInterval(interval);
 			window.clearTimeout(stop);
+			longTaskObserver?.disconnect();
 			flushPerformanceDiagnostics();
 		}, { once: true });
 	}
@@ -820,61 +833,51 @@
 	var storeName = "blobs";
 	var opening;
 	function open() {
-		if (typeof indexedDB === "undefined") return Promise.resolve(null);
-		opening ||= new Promise((resolve) => {
+		if (typeof indexedDB === "undefined") return Promise.reject(new Error("IndexedDB is unavailable"));
+		if (!opening) {
+			const deferred = Promise.withResolvers();
+			opening = deferred.promise;
 			let request;
 			try {
 				request = indexedDB.open(databaseName, 1);
-			} catch {
-				resolve(null);
-				return;
+			} catch (error) {
+				deferred.reject(error);
+				return opening;
 			}
 			request.onupgradeneeded = () => {
 				if (!request.result.objectStoreNames.contains(storeName)) request.result.createObjectStore(storeName);
 			};
-			request.onsuccess = () => resolve(request.result);
-			request.onerror = () => resolve(null);
-			request.onblocked = () => resolve(null);
-		});
+			request.onsuccess = () => deferred.resolve(request.result);
+			request.onerror = () => deferred.reject(request.error || new Error("IndexedDB could not be opened"));
+			request.onblocked = () => deferred.reject(new Error("IndexedDB opening was blocked"));
+		}
 		return opening;
 	}
 	function transact(db, mode, operation) {
 		const { promise, resolve, reject } = Promise.withResolvers();
-		const transaction = db.transaction(storeName, mode);
-		const request = operation(transaction.objectStore(storeName));
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-		transaction.onabort = () => reject(transaction.error);
+		try {
+			const transaction = db.transaction(storeName, mode);
+			const request = operation(transaction.objectStore(storeName));
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+			transaction.onabort = () => reject(transaction.error);
+		} catch (error) {
+			reject(error);
+		}
 		return promise;
 	}
 	async function readBlob(key) {
-		const db = await open();
-		if (!db) return await _GM.getValue(key, null) ?? null;
-		const stored = await transact(db, "readonly", (store) => store.get(key));
-		if (stored !== void 0) return stored;
-		const legacy = await _GM.getValue(key, null);
-		if (legacy === null || legacy === void 0) return null;
-		await transact(db, "readwrite", (store) => store.put(legacy, key));
-		await _GM.deleteValue(key);
-		return legacy;
+		const stored = await transact(await open(), "readonly", (store) => store.get(key));
+		return stored === void 0 ? null : stored;
 	}
 	async function writeBlob(key, value) {
-		const db = await open();
-		if (!db) {
-			await _GM.setValue(key, value);
-			return;
-		}
-		await transact(db, "readwrite", (store) => store.put(value, key));
+		await transact(await open(), "readwrite", (store) => store.put(value, key));
 	}
 	async function deleteBlob(key) {
-		const db = await open();
-		if (db) await transact(db, "readwrite", (store) => store.delete(key));
-		await _GM.deleteValue(key);
+		await transact(await open(), "readwrite", (store) => store.delete(key));
 	}
 	async function listBlobKeys() {
-		const db = await open();
-		if (!db) return [];
-		return (await transact(db, "readonly", (store) => store.getAllKeys())).filter((key) => typeof key === "string");
+		return (await transact(await open(), "readonly", (store) => store.getAllKeys())).filter((key) => typeof key === "string");
 	}
 	var prefix = "ogt:data:v1:";
 	var cachePrefix = "ogt:cache:v2:";
@@ -986,21 +989,41 @@
 		const scope = key.startsWith("ogt:cache:v2:") ? cacheScopeForKey(key) : legacyScopeForKey(key, "tree") ?? legacyScopeForKey(key, "view");
 		return scope && scope !== "public" ? scope : null;
 	}
-	function isCacheKey(key) {
-		return key.startsWith(cachePrefix);
+	async function readStored(source, key) {
+		return source === "blob" ? readBlob(key) : _GM.getValue(key);
+	}
+	async function deleteStored(source, key) {
+		if (source === "blob") await deleteBlob(key);
+		else await _GM.deleteValue(key);
 	}
 	async function readRaw(key) {
-		return isCacheKey(key) ? readBlob(key) : _GM.getValue(key);
-	}
-	async function deleteRaw(key) {
-		if (isCacheKey(key)) {
-			await deleteBlob(key);
-			return;
-		}
-		await _GM.deleteValue(key);
+		return readStored("blob", key);
 	}
 	async function storedKeys() {
-		return [...new Set([...await listBlobKeys(), ...await _GM.listValues()])];
+		const entries = new Map();
+		let blobError;
+		try {
+			for (const key of await listBlobKeys()) entries.set(key, {
+				key,
+				blob: true,
+				gm: false
+			});
+		} catch (error) {
+			blobError = error;
+		}
+		for (const key of await _GM.listValues()) {
+			const current = entries.get(key);
+			if (current) current.gm = true;
+			else entries.set(key, {
+				key,
+				blob: false,
+				gm: true
+			});
+		}
+		return {
+			entries: [...entries.values()],
+			blobError
+		};
 	}
 	async function allowed(context, scope) {
 		if (context.visibility === "public") return true;
@@ -1015,12 +1038,12 @@
 		if (!record || record.scope !== cacheScope(context, scope) || record.private !== (context.visibility !== "public") || !await allowed(context, scope)) return null;
 		return record;
 	}
-	async function deleteUnchanged(key, raw, scope) {
+	async function deleteUnchanged(key, raw, scope, source = "blob") {
 		return withAuthLock(async () => {
 			if (!isAuthScopeCurrent(scope)) return false;
-			const current = await readRaw(key);
+			const current = await readStored(source, key);
 			if (!isAuthScopeCurrent(scope) || current !== raw) return false;
-			await deleteRaw(key);
+			await deleteStored(source, key);
 			return true;
 		});
 	}
@@ -1038,29 +1061,38 @@
 		}
 	}
 	async function countDirectoryCache() {
-		const keys = await measureAsync("cache.directory_count.list", 0, () => storedKeys());
+		const inventory = await measureAsync("cache.directory_count.list", 0, () => storedKeys());
+		if (inventory.blobError) throw inventory.blobError;
 		let count = 0;
-		for (const key of keys) if (key.startsWith("ogt:cache:v2:") || legacyScopeForKey(key, "tree") !== null) count++;
+		for (const { key } of inventory.entries) if (key.startsWith("ogt:cache:v2:") || legacyScopeForKey(key, "tree") !== null) count++;
 		return count;
 	}
 	async function clearDirectoryCache() {
 		await measureAsync("cache.directory_clear.locked", 0, () => withStorageLock(async () => {
-			const keys = await measureAsync("cache.directory_clear.list", 0, () => storedKeys());
-			for (const key of keys) if (key.startsWith("ogt:cache:v2:") || legacyScopeForKey(key, "tree") !== null) await deleteRaw(key);
+			const inventory = await measureAsync("cache.directory_clear.list", 0, () => storedKeys());
+			for (const { key, blob, gm } of inventory.entries) {
+				if (!key.startsWith("ogt:cache:v2:") && legacyScopeForKey(key, "tree") === null) continue;
+				if (blob) await deleteStored("blob", key);
+				if (gm) await deleteStored("gm", key);
+			}
+			if (inventory.blobError) throw inventory.blobError;
 		}));
 	}
 	async function purgePrivateData() {
 		await measureAsync("cache.private_cleanup.locked", 0, () => withStorageLock(async () => {
 			const scope = await readAuthScope();
-			const keys = await measureAsync("cache.private_cleanup.list", 0, () => storedKeys());
-			for (const key of keys) {
+			const inventory = await measureAsync("cache.private_cleanup.list", 0, () => storedKeys());
+			for (const { key, blob, gm } of inventory.entries) {
 				if (!isAuthScopeCurrent(scope)) return;
 				const staleScope = stalePrivateScopeForKey(key);
 				if (staleScope === null || staleScope === scope.id) continue;
-				const raw = await measureAsync("cache.private_cleanup.get", 0, () => readRaw(key));
-				if (!isAuthScopeCurrent(scope)) return;
-				await deleteUnchanged(key, raw, scope);
+				for (const source of ["blob", "gm"].filter((source) => source === "blob" ? blob : gm)) {
+					const raw = await measureAsync("cache.private_cleanup.get", 0, () => readStored(source, key));
+					if (!isAuthScopeCurrent(scope)) return;
+					await deleteUnchanged(key, raw, scope, source);
+				}
 			}
+			if (inventory.blobError) throw inventory.blobError;
 		}));
 	}
 	function withStorageLock(operation) {

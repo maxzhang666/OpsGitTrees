@@ -3,6 +3,7 @@ import { createGitHubClient } from '../src/github';
 import { renderText } from '../src/i18n';
 import { startPreload } from '../src/preload';
 import { readTreeBlock, writeTreeBlock } from '../src/storage/repository-store';
+import * as blobStore from '../src/blob-store';
 import type { IndexView } from '../src/types';
 import { context, entry, sha } from './fixtures';
 import { GM, deferred, requests, setHttpHandler, values, type Reply } from './gm';
@@ -47,6 +48,14 @@ it('preloadContinuesAcrossBatches', async () => {
     return { headers: 'X-RateLimit-Remaining: 1000', body: { sha: id, truncated: id === sha(2) && !!u.search, tree: id === sha(2) ? u.search ? [] : Array.from({ length: 43 }, (_, i) => entry('d' + i, 'tree', i + 10)) : [entry('file.ts')] } };
   });
   const result = await complete(); expect(result.entries.has('d42/file.ts')).toBe(true); expect(requests).toHaveLength(45); expect(peak).toBeLessThanOrEqual(2);
+});
+it('indexes a 100k-entry recursive response with generated ancestors', async () => {
+  const tree = Array.from({ length: 100_000 }, (_, index) => entry('dir' + String(Math.floor(index / 100)).padStart(4, '0') + '/sub' + String(index % 100).padStart(3, '0') + '/file' + String(index).padStart(6, '0') + '.ts'));
+  setHttpHandler(async () => ({ body: { sha: sha(2), truncated: false, tree } }));
+  const result = await complete();
+  expect(result.entries.size).toBe(201_000);
+  expect(result.entries.has('dir0999/sub099/file099999.ts')).toBe(true);
+  expect(result.entries.has('dir0999/sub099')).toBe(true);
 });
 it('quotaPauseBlocksEarlyResume', async () => {
   setHttpHandler(async () => ({ headers: 'X-RateLimit-Remaining: 5\r\nX-RateLimit-Reset: ' + Math.ceil((Date.now() + 60000) / 1000), body: { sha: sha(2), truncated: true, tree: [entry('loaded.ts')] } }));
@@ -126,7 +135,7 @@ it('refreshRestoresOnlyCommittedBlocks', async () => {
 });
 it.each(['split', 'enumeration', 'terminal'] as const)('splitAndEnumerationSkipRecursiveRefetch: %s', async kind => {
   if (kind === 'split') {
-    await GM.setValue('ogt:cache:v2:' + JSON.stringify(['tree', context.repoId, sha(2), true, 'public']), JSON.stringify({ schema: 2, kind: 'split', repoId: context.repoId, scope: 'public', private: false, usedAt: Date.now(), treeSha: sha(2), recursive: true }));
+    await blobStore.writeBlob('ogt:cache:v2:' + JSON.stringify(['tree', context.repoId, sha(2), true, 'public']), JSON.stringify({ schema: 2, kind: 'split', repoId: context.repoId, scope: 'public', private: false, usedAt: Date.now(), treeSha: sha(2), recursive: true }));
   } else {
     await writeTreeBlock(context, scope, sha(2), false, { sha: sha(2), truncated: kind === 'terminal', tree: kind === 'terminal' ? [entry('known.ts')] : [entry('a', 'tree', 4)] });
   }
@@ -161,10 +170,10 @@ it.each([
   expect(requests).toHaveLength(0);
 });
 it.each(['read', 'write'] as const)('cacheFailureDoesNotFailPreload: rejected %s', async operation => {
-  const originalRead = GM.getValue, originalWrite = GM.setValue;
+  const originalRead = blobStore.readBlob, originalWrite = blobStore.writeBlob;
   const fault = operation === 'read'
-    ? vi.spyOn(GM, 'getValue').mockImplementation(async (key, fallback) => { if (key.startsWith('ogt:cache:v2:')) throw new Error('Storage unavailable'); return originalRead(key, fallback); })
-    : vi.spyOn(GM, 'setValue').mockImplementation(async (key, value) => { if (key.startsWith('ogt:cache:v2:')) throw new Error('Storage unavailable'); await originalWrite(key, value); });
+    ? vi.spyOn(blobStore, 'readBlob').mockImplementation(async key => { if (key.startsWith('ogt:cache:v2:')) throw new Error('Storage unavailable'); return originalRead(key); })
+    : vi.spyOn(blobStore, 'writeBlob').mockImplementation(async (key, value) => { if (key.startsWith('ogt:cache:v2:')) throw new Error('Storage unavailable'); await originalWrite(key, value); });
   try {
     setHttpHandler(async ({ url }) => {
       const u = new URL(url), id = u.pathname.split('/').pop();
@@ -177,8 +186,8 @@ it.each(['read', 'write'] as const)('cacheFailureDoesNotFailPreload: rejected %s
   } finally { fault.mockRestore(); }
 });
 it.each(['truncated', 'rate', 'network'] as const)('cache warnings do not override %s reasons', async failure => {
-  const original = GM.setValue;
-  const fault = vi.spyOn(GM, 'setValue').mockImplementation(async (key, value) => { if (key.startsWith('ogt:cache:v2:')) throw new Error('Storage unavailable'); await original(key, value); });
+  const original = blobStore.writeBlob;
+  const fault = vi.spyOn(blobStore, 'writeBlob').mockImplementation(async (key, value) => { if (key.startsWith('ogt:cache:v2:')) throw new Error('Storage unavailable'); await original(key, value); });
   try {
     setHttpHandler(async ({ url }) => {
       if (new URL(url).search) return { body: { sha: sha(2), truncated: true, tree: [entry('loaded.ts')] } };
@@ -195,9 +204,9 @@ it.each(['truncated', 'rate', 'network'] as const)('cache warnings do not overri
 });
 it.each(['write', 'lock'] as const)('slowStorageKeepsPathsAndUsesIdleSlot: %s', async waitOn => {
   const entered = deferred<void>(), release = deferred<void>(), enumeration = deferred<Reply>();
-  const original = GM.setValue;
+  const original = blobStore.writeBlob;
   let blocked = false;
-  const fault = waitOn === 'write' ? vi.spyOn(GM, 'setValue').mockImplementation(async (key, value) => {
+  const fault = waitOn === 'write' ? vi.spyOn(blobStore, 'writeBlob').mockImplementation(async (key, value) => {
     if (!blocked && key.startsWith('ogt:cache:v2:')) { blocked = true; entered.resolve(); await release.promise; }
     await original(key, value);
   }) : undefined;
@@ -231,9 +240,9 @@ it.each(['write', 'lock'] as const)('slowStorageKeepsPathsAndUsesIdleSlot: %s', 
 });
 it.each(['write', 'lock'] as const)('abortDuringStorageWaitStopsFollowupWork: %s', async waitOn => {
   const entered = deferred<void>(), release = deferred<void>(), enumeration = deferred<Reply>();
-  const original = GM.setValue;
+  const original = blobStore.writeBlob;
   let blocked = false;
-  const fault = waitOn === 'write' ? vi.spyOn(GM, 'setValue').mockImplementation(async (key, value) => {
+  const fault = waitOn === 'write' ? vi.spyOn(blobStore, 'writeBlob').mockImplementation(async (key, value) => {
     if (!blocked && key.startsWith('ogt:cache:v2:')) { blocked = true; entered.resolve(); await release.promise; }
     await original(key, value);
   }) : undefined;
@@ -268,10 +277,10 @@ it.each(['permission', 'scope'] as const)('private cache work stops after %s cha
   await writeTreeBlock(privateContext, privateScope, sha(2), false, { sha: sha(2), truncated: false, tree: [entry('a', 'tree', 4), entry('b', 'tree', 5)] });
   await writeTreeBlock(privateContext, privateScope, sha(5), true, { sha: sha(5), truncated: false, tree: [entry('secret.ts')] });
   const entered = deferred<void>(), release = deferred<void>(), denial = deferred<Reply>();
-  const original = GM.getValue;
-  const fault = vi.spyOn(GM, 'getValue').mockImplementation(async (key, fallback) => {
+  const original = blobStore.readBlob;
+  const fault = vi.spyOn(blobStore, 'readBlob').mockImplementation(async key => {
     if (key.startsWith('ogt:cache:v2:') && key.includes(sha(5))) { entered.resolve(); await release.promise; }
-    return original(key, fallback);
+    return original(key);
   });
   setHttpHandler(async () => denial.promise);
   const controller = new AbortController(), client = createGitHubClient('test-token'), calls = vi.spyOn(client, 'getTree');

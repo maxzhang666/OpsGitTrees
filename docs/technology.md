@@ -17,7 +17,7 @@
 | 样式隔离 | Shadow DOM | 减少与 GitHub 样式相互干扰；不是凭据安全边界 |
 | 请求 | GM.xmlHttpRequest + GitHub REST API | 使用脚本管理器的请求能力，支持显式 PAT、响应头读取及取消请求 |
 | 设置与凭据 | GM.getValue / GM.setValue 等 GM 存储 API | 使用脚本管理器存储，不放进 GitHub 页面的 localStorage |
-| 目录缓存 | 内存索引 + GM 持久化缓存，可在设置中手动清除 | 不设自动容量预算、启动／写入扫描或容量／LRU／覆盖淘汰；设置按存储键计数，不读取载荷 |
+| 目录缓存 | 内存索引 + 页面源站 IndexedDB 持久化缓存，可在设置中手动清除 | 目录缓存不写入或回退到 GM；不设自动容量预算、启动／写入扫描或容量／LRU／覆盖淘汰 |
 | 状态组织 | 普通 TypeScript 对象与模块 | 分开组织数据获取、树索引、页面适配和界面更新，不引入状态管理框架 |
 | 逻辑验证 | Vitest | 覆盖关键行为与不确定边界，不用模拟环境冒充真实脚本管理器 |
 | 分发 | 单个自包含 .user.js | 打包代码和样式，不依赖运行时 CDN、远程 @require 或产品后端 |
@@ -59,8 +59,8 @@
 - 目录请求直接发往 GitHub，授权与凭据使用遵循 [仓库授权](authentication.md)；不引入项目授权后端。
 - 目录索引按仓库和实际版本缓存，不在每次展开目录时重写整份持久化索引。
 - GM 存储不是加密保险箱，仍需明确凭据保存、清除、过期和错误提示的具体行为。
-- 目录索引按仓库及实际版本缓存在 GM 存储中；当前不设脚本级容量预算或自动容量／LRU／覆盖淘汰，也不在启动或写入期间扫描全局缓存。设置页统计全部 `ogt:cache:v2:*` 键与可识别的旧 `ogt:data:v1:["tree", ...]` 键，覆盖所有仓库和授权范围；计数是存储键／条目数，不是仓库数、字节数或解析后的记录数，只枚举键名而不读取缓存载荷。设置提供手动清除这些目录缓存键；阅读状态、一般设置、Token、图标主题缓存和其他无关键保留，当前内存索引仍可使用，后续正常加载可重新填充。读取或写入失败不会阻止当前内存索引使用；设备和脚本管理器仍有自身存储限制，脚本不声明物理容量无限。
-- 当前不引入 IndexedDB、Dexie 或压缩库。只有实际数据证明现有方案无法满足需求时，才重新评估存储复杂度，而不是提前引入第二套方案。
+- 目录索引按仓库及实际版本缓存在页面源站的 IndexedDB 中；当前不设脚本级容量预算或自动容量／LRU／覆盖淘汰，也不在启动或写入期间扫描全局缓存。设置页枚举 IndexedDB 与旧版 GM 中全部 `ogt:cache:v2:*` 键，并兼容可识别的旧 `ogt:data:v1:["tree", ...]` GM 键；手动清除会同时移除升级前遗留的 GM 目录缓存。计数是存储键／条目数，不是仓库数、字节数或解析后的记录数。阅读状态、一般设置、Token、图标主题缓存和其他无关键保留，当前内存索引仍可使用，后续正常加载可重新填充。目录缓存不回退到 GM；IndexedDB 读取或写入失败不会阻止当前内存索引使用；设备和浏览器仍有自身存储限制，脚本不声明物理容量无限。
+- 不引入 Dexie 或压缩库；目录缓存直接使用浏览器原生 IndexedDB，凭据、设置和阅读状态继续使用脚本管理器 GM API。
 
 ## 验证与兼容
 
@@ -242,8 +242,8 @@
 
 - ScriptCat 1.5.2 把脚本全部 GM 值存成 `value:<storageName>` 一条记录（`value.ts` → `ValueDAO.save` → `chrome.storage.local.set`），每次 `GM_setValue` 都整体重写该记录，并把 `valueUpdate` 广播到所有加载了本脚本的标签页。因此阅读状态（几百字节）的一次保存也会重写整条记录，记录里包含全部仓库的目录缓存块与图标主题文本（Material 1,143,605 bytes、Atom 3,310,745 bytes）。
 - 阅读状态原来在每次展开／收起和每次滚动停止后 300 ms 写入 GM。现在只在 `pagehide`、`visibilitychange`（hidden）和切换上下文时写入，展开、收起、滚动都不再触碰 GM。
-- 图标主题文本改存页面源站的 IndexedDB（`src/blob-store.ts`，库 `opsgittrees`／仓库 `blobs`）；IndexedDB 不可用时回退 GM，首次读取把已有的 `ogt:icons:v1:*` 记录迁出 GM。
-- 定向回归 `navigation`、`file-icon-loading`、`file-icons`、`storage`、`blob-store` 共 158 项通过；新增“展开目录后推进 400 ms 仍无阅读状态 GM 写入、pagehide 时写入一次”回归先在旧 300 ms 定时器实现上按预期失败。`pnpm typecheck`、`pnpm build`、`node --check dist/opsgittrees.user.js` 通过；全量 13 个测试文件 278 项通过。本次未在真实 ScriptCat 页面重新测量点击后的卡顿，需安装新构建后验证。
+- 目录响应块和图标主题文本改存页面源站的 IndexedDB（`src/blob-store.ts`，库 `opsgittrees`／仓库 `blobs`）；不再回退 GM。手动清除与授权清理会删除升级前残留在 GM 中的 v2 目录记录；`ogt:icons:v1:*` 旧 GM 记录不迁移，IndexedDB 不可用时按缓存未命中处理，当前页面仍可重新下载主题。
+- 定向回归 `navigation`、`file-icon-loading`、`file-icons`、`storage`、`blob-store` 共 159 项通过；新增“展开目录后推进 400 ms 仍无阅读状态 GM 写入、pagehide 时写入一次”回归先在旧 300 ms 定时器实现上按预期失败。`pnpm typecheck`、`pnpm build`、`node --check dist/opsgittrees.user.js` 通过；全量 14 个测试文件 297 项通过。本次未在真实 GitHub 页面重新测量点击后的卡顿；当前构建已更新到真实 ScriptCat，仍需打开带 `?opsgittrees_perf=1` 的页面查看实际长任务。
 
 ### 左右停靠与底部快速换边
 
