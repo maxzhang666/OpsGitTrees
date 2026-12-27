@@ -23,14 +23,14 @@ export function parseTreeResponse(value: unknown, expectedSha: string): TreeResp
   return { sha: data.sha, truncated: data.truncated, tree };
 }
 
-export function createGitHubClient(token: string | null | (() => Promise<string>)): GitHubClient {
+export function createGitHubClient(token: string | null | ((signal: AbortSignal) => Promise<string>)): GitHubClient {
   const quota: GitHubClient['quota'] = { remaining: null, resumeAt: null, blockedUntil: null };
   async function request(path: string, signal: AbortSignal): Promise<Record<string, unknown>> {
     if (signal.aborted) throw abortError();
     if (quota.blockedUntil && quota.blockedUntil > Date.now()) throw new ApiError('rate', msg('GitHub rate limit remains active. Resume after {time}.', { time: new Date(quota.blockedUntil) }), quota.blockedUntil);
     const headers: Record<string, string> = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' };
     if (token) {
-      const access = typeof token === 'function' ? await token() : token;
+      const access = typeof token === 'function' ? await token(signal) : token;
       if (signal.aborted) throw abortError();
       headers.Authorization = 'Bearer ' + access;
     }

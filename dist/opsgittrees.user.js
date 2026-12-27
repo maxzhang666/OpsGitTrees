@@ -56,6 +56,7 @@
 		"Use OAuth": "切换至 OAuth",
 		"Disconnect OAuth": "断开 OAuth",
 		"Access private repositories": "访问私有仓库",
+		"Request private repository access on next GitHub sign-in": "仅在下一次 GitHub 登录时申请私有仓库访问",
 		"The repo permission includes write access wherever you have it. For read-only access, use a fine-grained PAT.": "repo 权限包含你已有的写入权限。如需严格只读，请用细粒度 PAT。",
 		"Copy code": "复制短码",
 		"Copied": "已复制",
@@ -67,9 +68,13 @@
 		"Use PAT": "切换至 PAT",
 		"Clear PAT": "清除 PAT",
 		"Active: {method}": "当前使用：{method}",
+		"Active": "当前使用",
+		"Saved, inactive": "已保存，未启用",
 		"repo (read/write)": "repo（读写）",
 		"Public only": "仅公开仓库",
 		"Local {method} removed. Revoke it separately on GitHub.": "已移除本地 {method}，如需撤销请另行前往 GitHub。",
+		"Removing local {method}…": "正在移除本地 {method}…",
+		"Switching API requests to {method}…": "正在将 API 请求切换至 {method}…",
 		"API requests now use {method} · @{login}.": "API 请求现在使用 {method} · @{login}。",
 		"Requesting a code from GitHub…": "正在向 GitHub 申请短码…",
 		"Waiting for approval on GitHub. Code expires at {time}.": "等待你在 GitHub 确认，短码于 {time} 过期。",
@@ -434,7 +439,7 @@
 				"X-GitHub-Api-Version": "2026-03-10"
 			};
 			if (token) {
-				const access = typeof token === "function" ? await token() : token;
+				const access = typeof token === "function" ? await token(signal) : token;
 				if (signal.aborted) throw abortError();
 				headers.Authorization = "Bearer " + access;
 			}
@@ -639,12 +644,15 @@
 		}
 		throw new ApiError("auth", expired);
 	}
-	async function refreshOAuth(previous) {
+	async function refreshOAuth(previous, signal) {
+		signal?.throwIfAborted();
 		if (!previous.rotation || Date.now() >= previous.rotation.refreshUntil) throw new ApiError("auth", reconnect);
-		const next = tokens(await post(tokenUrl, {
+		const data = await post(tokenUrl, {
 			grant_type: "refresh_token",
 			refresh_token: previous.rotation.refreshToken
-		}), previous.privateRepos);
+		}, signal);
+		signal?.throwIfAborted();
+		const next = tokens(data, previous.privateRepos);
 		if (!next.rotation) throw invalid();
 		return next;
 	}
@@ -694,7 +702,7 @@
 	}
 	function isAuthScopeCurrent(scope) {
 		const value = normalize(_GM_getValue(key, empty));
-		return scope.id === value.id && scope.authenticated === !!(value.method && value[value.method]);
+		return scope.id === value.id && scope.method === value.method && scope.authenticated === !!(value.method && value[value.method]);
 	}
 	function withAuthLock(operation) {
 		return navigator.locks.request("opsgittrees:authorization", operation);
@@ -703,14 +711,25 @@
 		if (value.id !== scope.id || value.method !== "oauth" || !value.oauth) throw changed();
 		return value.oauth;
 	}
-	async function oauthAccess(scope) {
+	async function patAccess(scope, signal) {
+		signal.throwIfAborted();
+		const value = normalize(_GM_getValue(key, empty));
+		if (value.id !== scope.id || value.method !== "pat" || !value.pat) throw changed();
+		signal.throwIfAborted();
+		return value.pat.token;
+	}
+	async function oauthAccess(scope, signal) {
+		signal.throwIfAborted();
 		const saved = activeOAuth(normalize(_GM_getValue(key, empty)), scope);
 		if (!saved.rotation || saved.rotation.expiresAt > Date.now() + 6e4) return saved.token;
 		return navigator.locks.request("opsgittrees:oauth-refresh", async () => {
+			signal.throwIfAborted();
 			const previous = activeOAuth(await current(), scope);
 			if (!previous.rotation || previous.rotation.expiresAt > Date.now() + 6e4) return previous.token;
-			const next = await refreshOAuth(previous);
+			const next = await refreshOAuth(previous, signal);
+			signal.throwIfAborted();
 			return withAuthLock(async () => {
+				signal.throwIfAborted();
 				const latest = await current();
 				if (latest.oauth?.rotation?.refreshToken !== previous.rotation?.refreshToken) throw changed();
 				const oauth = {
@@ -721,6 +740,7 @@
 					...latest,
 					oauth
 				});
+				signal.throwIfAborted();
 				const stored = await current();
 				if (stored.oauth?.token !== oauth.token || stored.oauth.rotation?.refreshToken !== oauth.rotation?.refreshToken) throw new ApiError("auth", msg("Could not save the renewed GitHub authorization. Sign in again."));
 				return activeOAuth(stored, scope).token;
@@ -729,14 +749,15 @@
 	}
 	async function getGitHubClient(scope) {
 		const value = await current();
-		if (scope.id !== value.id || scope.authenticated !== !!(value.method && value[value.method])) throw changed();
-		if (value.method === "oauth") return createGitHubClient(() => oauthAccess(scope));
-		return createGitHubClient(value.method === "pat" ? value.pat.token : null);
+		if (scope.id !== value.id || scope.method !== value.method || scope.authenticated !== !!(value.method && value[value.method])) throw changed();
+		if (value.method === "oauth") return createGitHubClient((signal) => oauthAccess(scope, signal));
+		if (value.method === "pat") return createGitHubClient((signal) => patAccess(scope, signal));
+		return createGitHubClient(null);
 	}
 	function observeAuthScope(listener) {
 		let stopped = false;
-		const registration = Promise.resolve(_GM.addValueChangeListener(key, (_name, old, value) => {
-			if (!stopped && old?.id !== value?.id) listener(scopeOf(normalize(value || empty)));
+		const registration = Promise.resolve(_GM.addValueChangeListener(key, (_name, _old, value) => {
+			if (!stopped) listener(scopeOf(normalize(value || empty)));
 		}));
 		return () => {
 			stopped = true;
@@ -753,18 +774,42 @@
 			this.name = "CredentialError";
 		}
 	};
+	function watchAuthorization(id, signal) {
+		const controller = new AbortController();
+		const combined = AbortSignal.any([signal, controller.signal]);
+		const stopObserve = observeAuthScope((next) => {
+			if (next.id !== id) controller.abort(changed());
+		});
+		return {
+			signal: combined,
+			stop() {
+				stopObserve();
+			}
+		};
+	}
 	async function configureToken(input, signal = new AbortController().signal) {
 		const token = input.trim();
 		if (!token) throw new CredentialError("input", msg("Enter a Token to verify and save."));
-		return verifyAndSave(await current(), { token }, signal);
+		const before = await current();
+		const watch = watchAuthorization(before.id, signal);
+		try {
+			return await verifyAndSave(before, { token }, watch.signal, watch.stop);
+		} finally {
+			watch.stop();
+		}
 	}
 	async function signInWithGitHub(privateRepos, show, signal) {
 		const before = await current();
-		const tokens = await authorizeDevice(privateRepos, show, signal);
-		if (!isAuthScopeCurrent(scopeOf(before))) throw changed();
-		return verifyAndSave(before, tokens, signal);
+		const watch = watchAuthorization(before.id, signal);
+		try {
+			const tokens = await authorizeDevice(privateRepos, show, watch.signal);
+			if (!isAuthScopeCurrent(scopeOf(before))) throw changed();
+			return await verifyAndSave(before, tokens, watch.signal, watch.stop);
+		} finally {
+			watch.stop();
+		}
 	}
-	async function verifyAndSave(before, candidate, signal) {
+	async function verifyAndSave(before, candidate, signal, stopWatching) {
 		let identity;
 		try {
 			identity = await createGitHubClient(candidate.token).getIdentity(signal);
@@ -772,6 +817,7 @@
 			if (signal.aborted || isAbortError(error)) throw new DOMException("Token check cancelled", "AbortError");
 			throw new CredentialError("identity", msg("{error} Existing credential kept.", { error: error instanceof ApiError ? error.detail : msg("Identity request could not be completed.") }));
 		}
+		stopWatching?.();
 		return update(before.id, (latest) => "privateRepos" in candidate ? {
 			...latest,
 			method: "oauth",
@@ -788,36 +834,47 @@
 			}
 		}, signal);
 	}
-	async function selectCredential(method, scope) {
+	async function selectCredential(method, scope, signal) {
 		return update(scope.id, (latest) => {
 			if (!latest[method]) throw changed();
+			if (latest.method === method) return latest;
 			return {
 				...latest,
 				method
 			};
-		});
+		}, signal);
 	}
-	async function clearToken(method = "pat", scope) {
+	async function clearToken(method = "pat", scope, signal) {
 		await update(scope?.id, (latest) => {
+			if (!latest[method]) return latest.method ? latest : { ...latest };
 			const value = { ...latest };
 			delete value[method];
 			if (value.method === method) delete value.method;
 			return value;
-		});
+		}, signal, (latest) => !latest[method] && !latest.method);
 	}
-	function update(expected, apply, signal) {
+	function activeAuthorizationChanged(before, next) {
+		if (before.method !== next.method) return true;
+		if (!before.method) return false;
+		if (before.method === "pat") return before.pat?.login !== next.pat?.login || before.pat?.token !== next.pat?.token;
+		return before.oauth?.login !== next.oauth?.login || before.oauth?.token !== next.oauth?.token || before.oauth?.privateRepos !== next.oauth?.privateRepos;
+	}
+	function update(expected, apply, signal, forceGeneration) {
 		return withAuthLock(async () => {
 			const latest = await current();
 			if (signal?.aborted || expected !== void 0 && latest.id !== expected) throw changed();
 			const value = apply(latest);
-			value.id = crypto.randomUUID();
+			if (value === latest) return scopeOf(latest);
+			const activeChanged = activeAuthorizationChanged(latest, value);
+			const force = forceGeneration?.(latest) === true;
+			value.id = activeChanged || force ? crypto.randomUUID() : latest.id;
 			try {
 				await _GM.setValue(key, value);
 				const stored = await current();
 				if (signal?.aborted) {
 					await _GM.setValue(key, {
 						...latest,
-						id: crypto.randomUUID()
+						id: activeChanged || force ? crypto.randomUUID() : latest.id
 					});
 					throw changed();
 				}
@@ -2280,8 +2337,8 @@
 			const stored = node("span", "", "stored"), account = node("span");
 			summary.append(stored, account);
 			const oauth = node("section", "", "oauth");
-			const oauthTitle = node("h2", "GitHub OAuth"), oauthAccount = node("span", "", "saved-account");
-			oauthTitle.append(oauthAccount);
+			const oauthTitle = node("h2", "GitHub OAuth"), oauthAccount = node("span", "", "saved-account"), oauthState = node("span", "", "saved-account");
+			oauthTitle.append(oauthAccount, oauthState);
 			const signIn = button(msg("Sign in with GitHub"));
 			signIn.className = "primary sign-in";
 			const useOAuth = button(msg("Use OAuth"));
@@ -2292,7 +2349,7 @@
 			privateRepos.type = "checkbox";
 			privateRepos.id = "private-repos";
 			const privateLabel = node("label", "", "private-option");
-			privateLabel.append(privateRepos, node("span", msg("Access private repositories")));
+			privateLabel.append(privateRepos, node("span", msg("Request private repository access on next GitHub sign-in")));
 			const warning = node("p", msg("The repo permission includes write access wherever you have it. For read-only access, use a fine-grained PAT."), "repo-warning");
 			warning.hidden = true;
 			warning.id = "repo-warning";
@@ -2328,8 +2385,8 @@
 			const form = node("form");
 			const label = node("label");
 			label.htmlFor = "token";
-			const patAccount = node("span", "", "saved-account");
-			label.append(node("span", msg("Personal access token (PAT)")), patAccount);
+			const patAccount = node("span", "", "saved-account"), patState = node("span", "", "saved-account");
+			label.append(node("span", msg("Personal access token (PAT)")), patAccount, patState);
 			const input = node("input");
 			input.id = "token";
 			input.type = "password";
@@ -2415,6 +2472,7 @@
 				const busy = !!operation || updating;
 				input.disabled = save.disabled = repository.disabled = signIn.disabled = privateRepos.disabled = busy;
 				usePat.disabled = useOAuth.disabled = remove.disabled = disconnect.disabled = busy;
+				modal.setAttribute("aria-busy", String(busy));
 				stop.hidden = !operation;
 				check.disabled = busy || !scope?.authenticated;
 				usePat.hidden = !scope?.patLogin || scope.method === "pat";
@@ -2427,7 +2485,9 @@
 				account.textContent = scope?.authenticated ? "@" + scope.login : "";
 				summary.dataset.authenticated = String(!!scope?.authenticated);
 				patAccount.textContent = scope?.patLogin ? "@" + scope.patLogin : "";
+				patState.textContent = scope?.patLogin ? t$4(scope.method === "pat" ? "Active" : "Saved, inactive") : "";
 				oauthAccount.textContent = scope?.oauthLogin ? "@" + scope.oauthLogin + " · " + t$4(scope.privateRepos ? "repo (read/write)" : "Public only") : "";
+				oauthState.textContent = scope?.oauthLogin ? t$4(scope.method === "oauth" ? "Active" : "Saved, inactive") : "";
 			}
 			const stopLanguage = observeLanguage(() => {
 				translations.refresh();
@@ -2451,15 +2511,18 @@
 			}
 			async function change(method, clear) {
 				if (!scope || updating || operation) return;
+				const controller = new AbortController();
+				operation = controller;
 				updating = true;
 				controls();
+				report(msg(clear ? "Removing local {method}…" : "Switching API requests to {method}…", { method: method === "pat" ? "PAT" : "OAuth" }));
 				try {
 					let message;
 					if (clear) {
-						await clearToken(method, scope);
+						await clearToken(method, scope, controller.signal);
 						message = msg("Local {method} removed. Revoke it separately on GitHub.", { method: method === "pat" ? "PAT" : "OAuth" });
 					} else {
-						const next = await selectCredential(method, scope);
+						const next = await selectCredential(method, scope, controller.signal);
 						message = msg("API requests now use {method} · @{login}.", {
 							method: method === "pat" ? "PAT" : "OAuth",
 							login: next.login || ""
@@ -2472,6 +2535,7 @@
 				} catch (error) {
 					if (live()) report(failure(error), "error");
 				} finally {
+					if (operation === controller) operation = null;
 					updating = false;
 					if (live()) {
 						await refresh();
@@ -4883,7 +4947,10 @@
 			return msg(page.kind === "empty" ? "Repository metadata access verified. Empty repository: Contents permission was not exercised." : "Repository read access verified.");
 		}
 		async function authorizationChanged(next) {
-			if (next.id === auth.id && next.authenticated === auth.authenticated) return;
+			if (next.id === auth.id && next.method === auth.method && next.authenticated === auth.authenticated) {
+				auth = next;
+				return;
+			}
 			auth = next;
 			generation++;
 			resolving.abort();

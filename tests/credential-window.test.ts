@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createCredentialManager } from '../src/credential-window';
 import { clearToken, configureToken, readAuthScope } from '../src/credentials';
-import { deferred, GM, GM_info, requests, setHttpHandler } from './gm';
+import { deferred, GM, GM_info, requests, setHttpHandler, values } from './gm';
 import { setLanguage } from '../src/i18n';
 
 let manager: ReturnType<typeof createCredentialManager> | undefined;
@@ -193,6 +193,8 @@ it('signs in using the displayed code without exposing OAuth secrets and switche
     expect(root().querySelector<HTMLInputElement>('#token')!.value).toBe('manual-pat');
     manager.close(); manager.open(); await vi.advanceTimersByTimeAsync(0);
     expect(root().querySelector('.summary')?.textContent).toContain('OAuth');
+    expect(root().querySelector('.oauth h2')?.textContent).toContain('当前使用');
+    expect(root().querySelector('form label')?.textContent).toContain('已保存，未启用');
     expect(root().innerHTML).not.toMatch(/oauth-private|refresh-private|manual-pat/);
     const input = root().querySelector<HTMLInputElement>('#token')!;
     expect(input.value).toBe('manual-pat'); expect(input.type).toBe('password');
@@ -211,4 +213,26 @@ it('signs in using the displayed code without exposing OAuth secrets and switche
     root().querySelector<HTMLButtonElement>('button.danger')!.click(); await vi.advanceTimersByTimeAsync(0);
     expect(root().querySelector<HTMLInputElement>('#token')!.value).toBe('');
   } finally { vi.useRealTimers(); }
+});
+
+it('shows pending feedback and a cancel control while switching credentials', async () => {
+  values.set('ogt:credentials:v1', {
+    id: 'generation', method: 'oauth',
+    pat: { login: 'pat-user', token: 'pat-secret' },
+    oauth: { login: 'oauth-user', token: 'oauth-secret', privateRepos: false },
+  });
+  manager = createCredentialManager(() => {}, checkRepository); manager.open();
+  await vi.waitFor(() => expect(root().querySelector<HTMLButtonElement>('.use-pat')?.hidden).toBe(false));
+  const original = GM.setValue, entered = deferred<void>(), release = deferred<void>();
+  const write = vi.spyOn(GM, 'setValue').mockImplementation(async (key, value) => {
+    if (key === 'ogt:credentials:v1') { entered.resolve(); await release.promise; }
+    await original(key, value);
+  });
+  root().querySelector<HTMLButtonElement>('.use-pat')!.click();
+  await entered.promise;
+  expect(root().querySelector('.result')?.textContent).toContain('Switching API requests to PAT');
+  expect([...root().querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Cancel')?.hidden).toBe(false);
+  release.resolve();
+  await vi.waitFor(async () => expect((await readAuthScope()).method).toBe('pat'));
+  write.mockRestore();
 });

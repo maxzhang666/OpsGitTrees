@@ -93,9 +93,11 @@ export async function authorizeDevice(privateRepos: boolean, show: (code: string
   throw new ApiError('auth', expired);
 }
 
-export async function refreshOAuth(previous: OAuthTokens): Promise<OAuthTokens> {
+export async function refreshOAuth(previous: OAuthTokens, signal?: AbortSignal): Promise<OAuthTokens> {
+  signal?.throwIfAborted();
   if (!previous.rotation || Date.now() >= previous.rotation.refreshUntil) throw new ApiError('auth', reconnect);
-  const data = await post(tokenUrl, { grant_type: 'refresh_token', refresh_token: previous.rotation.refreshToken });
+  const data = await post(tokenUrl, { grant_type: 'refresh_token', refresh_token: previous.rotation.refreshToken }, signal);
+  signal?.throwIfAborted();
   const next = tokens(data, previous.privateRepos);
   if (!next.rotation) throw invalid();
   return next;

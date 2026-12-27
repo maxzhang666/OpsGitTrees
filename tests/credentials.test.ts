@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { clearToken, configureToken, getGitHubClient, readAuthScope } from '../src/credentials';
-import { deferred, GM, requests, setHttpHandler } from './gm';
+import { clearToken, configureToken, getGitHubClient, readAuthScope, selectCredential } from '../src/credentials';
+import { deferred, GM, requests, setHttpHandler, values } from './gm';
 const credentialRequests = () => requests.filter(request => request.url.endsWith('/user')).length;
 
 it('replacementDoesNotCommitInvalidIdentity', async () => {
@@ -73,4 +73,42 @@ it('a write which is not persisted cannot report a saved credential', async () =
   vi.spyOn(GM, 'setValue').mockResolvedValueOnce(undefined);
   await expect(configureToken('candidate-token')).rejects.toMatchObject({ stage: 'storage' });
   expect((await readAuthScope()).authenticated).toBe(false);
+});
+
+it('a cached PAT client rejects after local removal without sending another request', async () => {
+  setHttpHandler(async () => ({ body: { id: 1, login: 'api-user' } }));
+  const scope = await configureToken('old-pat');
+  const client = await getGitHubClient(scope);
+  const count = requests.length;
+  await clearToken('pat', scope);
+  await expect(client.getIdentity(new AbortController().signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(requests).toHaveLength(count);
+});
+
+it('a cached PAT client rejects after switching to OAuth without sending another request', async () => {
+  values.set('ogt:credentials:v1', {
+    id: 'generation', method: 'pat',
+    pat: { login: 'pat-user', token: 'pat-secret' },
+    oauth: { login: 'oauth-user', token: 'oauth-secret', privateRepos: false },
+  });
+  const scope = await readAuthScope();
+  const client = await getGitHubClient(scope);
+  const count = requests.length;
+  await selectCredential('oauth', scope);
+  await expect(client.getIdentity(new AbortController().signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(requests).toHaveLength(count);
+});
+
+it('non-active credential changes preserve the active authorization generation', async () => {
+  values.set('ogt:credentials:v1', {
+    id: 'generation', method: 'oauth',
+    pat: { login: 'pat-user', token: 'pat-secret' },
+    oauth: { login: 'oauth-user', token: 'oauth-secret', privateRepos: false },
+  });
+  const before = await readAuthScope();
+  await clearToken('pat', before);
+  const after = await readAuthScope();
+  expect(after).toMatchObject({ id: before.id, method: 'oauth', oauthLogin: 'oauth-user' });
+  expect(after.patLogin).toBeUndefined();
+  expect((await selectCredential('oauth', after)).id).toBe(before.id);
 });

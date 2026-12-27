@@ -199,7 +199,7 @@ export async function startApplication(): Promise<{ stop(): void }> {
     return msg(page.kind === 'empty' ? 'Repository metadata access verified. Empty repository: Contents permission was not exercised.' : 'Repository read access verified.');
   }
   async function authorizationChanged(next: AuthScope): Promise<void> {
-    if (next.id === auth.id && next.authenticated === auth.authenticated) return;
+    if (next.id === auth.id && next.method === auth.method && next.authenticated === auth.authenticated) { auth = next; return; }
     auth = next; generation++; resolving.abort(); detach(false); authenticatedClient = null;
     for (const key of memory.keys()) if (!key.endsWith(':public')) memory.delete(key);
     await purgePrivateData();

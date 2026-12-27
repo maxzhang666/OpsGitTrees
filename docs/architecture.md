@@ -73,7 +73,7 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 | `PageState` | `kind: 'code'` 携带 `context: PageContext`；`kind: 'empty'` 携带 `owner, repo`；或 `kind: 'outside'`／`'unresolved'`，后者含 `message` |
 | `RepositoryMetadata` | `owner, repo: string, repoId: number, visibility: 'public' \| 'private' \| 'internal'`；不要求提交或根 tree，空仓库也能取得 |
 | `RepoContext` | `PageContext` 与 `RepositoryMetadata` 加 `rootTreeSha: string`；只用于已有实际提交的仓库 |
-| `AuthScope` | `id: string, login: string \| null, authenticated: boolean`；代号不是 Token 或其可逆表示 |
+| `AuthScope` | `id: string, login: string \| null, authenticated: boolean`；`id` 是当前激活授权代次，非激活凭据库存变化不改变它；代号不是 Token 或其可逆表示 |
 | `TreeEntry` | `path, name, sha, mode: string`；`type: 'tree' \| 'blob' \| 'commit'` |
 | `IndexView` | `entries: ReadonlyMap<Path, TreeEntry>`、`children: ReadonlyMap<Path, readonly Path[]>`、`state: LoadState`、`pending: number`、`reason?: string`、`canResume?: boolean`、`resumeAt?: number`；UI 不自行猜测是否可以继续 |
 | `LoadState` | `'loading' \| 'partial' \| 'complete' \| 'paused' \| 'failed' \| 'empty'`；非完整状态仍可携带已取得数据 |
@@ -131,7 +131,7 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 - 设置页显示目录缓存键数量，统计 `ogt:cache:v2:*` 及可识别的旧 `ogt:data:v1:["tree", ...]` 键，覆盖所有仓库与授权范围；单位是存储键／条目，不是仓库数、字节数或解析后的记录数。统计只枚举键名，不读取缓存载荷。
 - 设置页提供手动清除目录缓存，删除上述相同范围的键；阅读状态、一般设置、Token、图标主题缓存及其他无关键保留。手动清除不影响当前内存索引，后续正常加载可重新填充缓存。
 - 缓存读取或写入错误时，已构建的内存索引继续可浏览和查找；提示缓存问题，不撤销已取得路径，也不保证未持久化数据可在刷新后恢复。
-- 更换／清除 Token 立即更换代号、清空私有视图并取消任务；通过 GM 值变更通知其他标签页。写入前后核对代号，过期私有数据不可读／写进新授权。授权变化仍选择性清理不再适用的旧私有缓存，不对公开缓存执行容量扫描或淘汰；存储与授权锁按 storage → authorization 顺序嵌套，锁内不做网络请求。
+- 激活方式、激活账户、激活权限或激活凭据替换／清除时立即更换代号、清空私有视图并取消任务；清除未激活凭据或重复选择当前方式保持代号不变，不重建当前私有会话，但所有凭据库存变化仍通过 GM 值变更通知弹窗。PAT 与 OAuth 客户端在每次请求前核对代号、激活方式和凭据是否仍存在；写入前后核对代号，过期私有数据不可读／写进新授权。授权变化仍选择性清理不再适用的旧私有缓存，不对公开缓存执行容量扫描或淘汰；存储与授权锁按 storage → authorization 顺序嵌套，锁内不做网络请求。
 - GM 无跨标签页事务；不宣称物理空间已擦除。手动缓存清除及授权清理只处理各自范围内的记录，不改变当前内存中的目录索引。私有目录、受限浏览器和其他管理器仍需真实授权环境验收。
 
 ## 界面与状态
@@ -148,7 +148,7 @@ GitHub 页面 → page → main（导航代号、页面解析与模块组装）
 - 首次进入深层文件展开祖先并定位；同上下文切文件保留滚动，只更新高亮和必要祖先。显式“定位当前文件”退出搜索后展开并滚动到当前项。
 - 初次自动建立文件祖先和位置不改变用户的收起选择；仅显式 Locate 操作展开侧栏。收起或打开设置前捕获滚动，隐藏／脱离文档期间不读取零布局值覆盖快照，重开时恢复。
 - 默认 `Alt+Shift+O` 切换侧栏、`Alt+Shift+F` 展开并聚焦搜索；仅在启用页面、`shortcutsEnabled: true` 且非输入／编辑控件中响应，不劫持 GitHub 的裸字母快捷键。设置面板通过同一 `Settings` 开关即时启停并持久化，重新初始化后沿用保存值；关闭快捷键不禁用管理器菜单或侧栏入口条。
-- 一般设置在同一脚本管理器实例内全局共享，不按仓库分开；使用 GM 变更监听同步所有已打开页面的控件、布局、停靠位置和快捷键。Token 保存／清除通过授权代号切换客户端，取消旧加载，不复用匿名限流状态充当认证状态。
+- 一般设置在同一脚本管理器实例内全局共享，不按仓库分开；使用 GM 变更监听同步所有已打开页面的控件、布局、停靠位置和快捷键。Token 库存变化通过 GM 变更监听刷新弹窗；只有激活授权代号变化才切换客户端、取消旧加载和清理私有会话，不复用匿名限流状态充当认证状态。
 - 设置只提交实际变更字段，在 GitHub 同源 Web Lock 内读取最新值、合并并等待 GM 写入完成；不以旧页面整份副本覆盖其他页面的选择。侧栏位置和快捷键立即提交，宽度／收起操作合并 300 ms；离开页面只补写尚未提交的变更，未改动页面不写设置。
 - 主题取自 GitHub 页面明暗状态；侧栏设置页展示一般设置、脱敏授权状态、目录缓存键数量和手动清除入口。凭据管理遵循 [页内 Token 弹窗与共享 DOM 边界](authentication.md#授权操作设计)，不是扩展源保险箱。
 

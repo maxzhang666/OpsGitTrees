@@ -120,6 +120,20 @@ it('a late refresh cannot revive a disconnected account or send another API requ
   expect((await readAuthScope()).authenticated).toBe(false);
 });
 
+it('cancelling an API request cancels its OAuth refresh exchange before rotation is saved', async () => {
+  const scope = await signedIn(), client = await getGitHubClient(scope);
+  vi.setSystemTime(Date.now() + 28800_000);
+  const reply = deferred<{ body: unknown }>(), started = deferred<void>();
+  setHttpHandler(() => { started.resolve(); return reply.promise; });
+  const controller = new AbortController();
+  const reading = client.getIdentity(controller.signal);
+  await started.promise;
+  controller.abort();
+  reply.resolve({ body: rotated });
+  await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+  expect(JSON.stringify([...values.values()])).not.toContain('access-next');
+});
+
 it('retains the rotated pair without reactivating OAuth after a switch to PAT in another tab', async () => {
   values.set('ogt:credentials:v1', { id: 'old', token: 'manual', login: 'owner' });
   const scope = await signedIn(), client = await getGitHubClient(scope);
@@ -142,7 +156,8 @@ it('a replacement in another tab prevents a pending device login from being acti
   const pending = expect(signIn()).rejects.toMatchObject({ name: 'AbortError' });
   await vi.advanceTimersByTimeAsync(2000);
   const pat = await configureToken('manual');
-  await vi.advanceTimersByTimeAsync(3000); await pending;
+  await vi.advanceTimersByTimeAsync(30000); await pending;
+  expect(requests.filter(request => request.url === exchange)).toHaveLength(0);
   expect(await readAuthScope()).toEqual(pat);
   expect(requests.some(r => r.headers?.Authorization === 'Bearer access-first')).toBe(false);
 });

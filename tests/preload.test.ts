@@ -272,7 +272,7 @@ it.each(['write', 'lock'] as const)('abortDuringStorageWaitStopsFollowupWork: %s
   }
 });
 it.each(['permission', 'scope'] as const)('private cache work stops after %s changes', async failure => {
-  const privateContext = { ...context, visibility: 'private' as const }, privateScope = { id: 'current', login: 'test', authenticated: true };
+  const privateContext = { ...context, visibility: 'private' as const }, privateScope = { id: 'current', login: 'test', authenticated: true, method: 'pat' as const };
   values.set('ogt:credentials:v1', { id: privateScope.id, login: privateScope.login, token: 'test-token' });
   await writeTreeBlock(privateContext, privateScope, sha(2), false, { sha: sha(2), truncated: false, tree: [entry('a', 'tree', 4), entry('b', 'tree', 5)] });
   await writeTreeBlock(privateContext, privateScope, sha(5), true, { sha: sha(5), truncated: false, tree: [entry('secret.ts')] });

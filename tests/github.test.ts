@@ -67,6 +67,17 @@ it.each([
   setHttpHandler(async () => ({ body }));
   await expect(createGitHubClient(null).getTree(context, sha(2), false, new AbortController().signal)).rejects.toMatchObject({ name: 'ApiError', kind: 'invalid' });
 });
+it('passes the request signal to a dynamic credential provider', async () => {
+  const controller = new AbortController();
+  const provider = vi.fn(async (signal: AbortSignal) => {
+    expect(signal).toBe(controller.signal);
+    return 'test-token';
+  });
+  setHttpHandler(async () => ({ body: { id: 1, login: 'test' } }));
+  await createGitHubClient(provider).getIdentity(controller.signal);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(requests[0]?.headers?.Authorization).toBe('Bearer test-token');
+});
 it('rejects redirected origins and never publishes their response', async () => {
   setHttpHandler(async () => ({ body: { id: 1, login: 'test' }, finalUrl: 'https://untrusted.invalid/user' }));
   await expect(createGitHubClient('test-token').getIdentity(new AbortController().signal)).rejects.toMatchObject({ kind: 'invalid' });

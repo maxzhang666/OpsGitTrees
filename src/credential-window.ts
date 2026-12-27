@@ -50,12 +50,12 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
     const stored = node('span', '', 'stored'), account = node('span');
     summary.append(stored, account);
     const oauth = node('section', '', 'oauth');
-    const oauthTitle = node('h2', 'GitHub OAuth'), oauthAccount = node('span', '', 'saved-account'); oauthTitle.append(oauthAccount);
+    const oauthTitle = node('h2', 'GitHub OAuth'), oauthAccount = node('span', '', 'saved-account'), oauthState = node('span', '', 'saved-account'); oauthTitle.append(oauthAccount, oauthState);
     const signIn = button(msg('Sign in with GitHub')); signIn.className = 'primary sign-in';
     const useOAuth = button(msg('Use OAuth')); useOAuth.className = 'use-oauth';
     const disconnect = button(msg('Disconnect OAuth')); disconnect.className = 'disconnect';
     const privateRepos = node('input'); privateRepos.type = 'checkbox'; privateRepos.id = 'private-repos';
-    const privateLabel = node('label', '', 'private-option'); privateLabel.append(privateRepos, node('span', msg('Access private repositories')));
+    const privateLabel = node('label', '', 'private-option'); privateLabel.append(privateRepos, node('span', msg('Request private repository access on next GitHub sign-in')));
     const warning = node('p', msg('The repo permission includes write access wherever you have it. For read-only access, use a fine-grained PAT.'), 'repo-warning'); warning.hidden = true;
     warning.id = 'repo-warning'; privateRepos.setAttribute('aria-describedby', warning.id);
     privateRepos.addEventListener('change', () => { warning.hidden = !privateRepos.checked; });
@@ -72,7 +72,7 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
     oauth.append(oauthTitle, privateLabel, warning, oauthActions, device, grants);
     const form = node('form');
     const label = node('label'); label.htmlFor = 'token';
-    const patAccount = node('span', '', 'saved-account'); label.append(node('span', msg('Personal access token (PAT)')), patAccount);
+    const patAccount = node('span', '', 'saved-account'), patState = node('span', '', 'saved-account'); label.append(node('span', msg('Personal access token (PAT)')), patAccount, patState);
     const input = node('input'); input.id = 'token'; input.type = 'password'; input.required = true; input.autocomplete = 'off'; input.spellcheck = false; input.autocapitalize = 'none';
     const field = node('div', '', 'token-field');
     const reveal = button(''); reveal.className = 'reveal';
@@ -121,6 +121,7 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
       const busy = !!operation || updating;
       input.disabled = save.disabled = repository.disabled = signIn.disabled = privateRepos.disabled = busy;
       usePat.disabled = useOAuth.disabled = remove.disabled = disconnect.disabled = busy;
+      modal.setAttribute('aria-busy', String(busy));
       stop.hidden = !operation;
       check.disabled = busy || !scope?.authenticated;
       usePat.hidden = !scope?.patLogin || scope.method === 'pat';
@@ -133,7 +134,9 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
       account.textContent = scope?.authenticated ? '@' + scope.login : '';
       summary.dataset.authenticated = String(!!scope?.authenticated);
       patAccount.textContent = scope?.patLogin ? '@' + scope.patLogin : '';
+      patState.textContent = scope?.patLogin ? t(scope.method === 'pat' ? 'Active' : 'Saved, inactive') : '';
       oauthAccount.textContent = scope?.oauthLogin ? '@' + scope.oauthLogin + ' · ' + t(scope.privateRepos ? 'repo (read/write)' : 'Public only') : '';
+      oauthState.textContent = scope?.oauthLogin ? t(scope.method === 'oauth' ? 'Active' : 'Saved, inactive') : '';
     }
     const stopLanguage = observeLanguage(() => { translations.refresh(); host.lang = getLanguage(); renderSummary(); status.textContent = renderText(lastResult); setRevealed(input.type === 'text'); });
     async function refresh() {
@@ -147,19 +150,24 @@ export function createCredentialManager(notice: (message: Text) => void, checkRe
     }
     async function change(method: AuthMethod, clear: boolean) {
       if (!scope || updating || operation) return;
-      updating = true; controls();
+      const controller = new AbortController(); operation = controller; updating = true; controls();
+      report(msg(clear ? 'Removing local {method}…' : 'Switching API requests to {method}…', { method: method === 'pat' ? 'PAT' : 'OAuth' }));
       try {
         let message: Text;
         if (clear) {
-          await clearToken(method, scope);
+          await clearToken(method, scope, controller.signal);
           message = msg('Local {method} removed. Revoke it separately on GitHub.', { method: method === 'pat' ? 'PAT' : 'OAuth' });
         } else {
-          const next = await selectCredential(method, scope);
+          const next = await selectCredential(method, scope, controller.signal);
           message = msg('API requests now use {method} · @{login}.', { method: method === 'pat' ? 'PAT' : 'OAuth', login: next.login || '' });
         }
         if (live()) { report(message, 'success'); notice(message); }
       } catch (error) { if (live()) report(failure(error), 'error'); }
-      finally { updating = false; if (live()) { await refresh(); controls(); } }
+      finally {
+        if (operation === controller) operation = null;
+        updating = false;
+        if (live()) { await refresh(); controls(); }
+      }
     }
     const stopObserve = observeAuthScope(next => {
       if (scope?.patLogin && !next.patLogin) edited = false;
